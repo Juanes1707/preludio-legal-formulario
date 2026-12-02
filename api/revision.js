@@ -41,7 +41,7 @@ button,input,select,textarea{font:inherit}
 .content{min-width:0;padding:30px 39px 34px}
 .header{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px 12px;margin-bottom:6px}
 .context{margin:0;color:var(--gold-ink);font-size:.85rem;font-weight:750}
-.back{display:inline-flex;align-items:center;min-height:44px;color:#42566d;text-decoration:underline;text-underline-offset:3px;font-size:.88rem}.back:hover{color:var(--navy)}.account-nav{display:flex;align-items:center;gap:14px;flex-wrap:wrap}.logout-form{margin:0}.logout-form button{border:0;background:none;cursor:pointer;padding:0;font:inherit;font-size:.88rem}
+.back{display:inline-flex;align-items:center;min-height:44px;color:#42566d;text-decoration:underline;text-underline-offset:3px;font-size:.88rem}.back:hover{color:var(--navy)}.registry{border:1px solid #ded6c6;border-radius:12px;padding:1rem;margin:1rem 0}.registry dl{display:grid;grid-template-columns:minmax(7rem,1fr) 2fr;gap:.35rem .9rem}.registry dt{font-weight:600}.registry dd{margin:0;overflow-wrap:anywhere}.account-nav{display:flex;align-items:center;gap:14px;flex-wrap:wrap}.logout-form{margin:0}.logout-form button{border:0;background:none;cursor:pointer;padding:0;font:inherit;font-size:.88rem}
 h1{font:500 clamp(2.05rem,4.4vw,3.05rem)/1.08 Georgia,serif;letter-spacing:-.035em;margin:0}
 .intro{margin:7px 0 15px;color:var(--muted);overflow-wrap:anywhere}
 .meta{display:flex;flex-wrap:wrap;gap:8px 21px;margin:0 0 12px;padding:10px 12px;border:1px solid var(--line);border-radius:7px;color:var(--muted);font-size:.83rem}
@@ -231,7 +231,19 @@ function field({ id, label, name, value, type = 'text', required = false, max = 
 }
 
 const logout = '<form class="logout-form" method="post" action="/abogado"><button type="submit" class="back" name="accion" value="salir">Cerrar sesión</button></form>';
-function renderReview({ caseData: c, nonce, user, statusMessage }) {
+function dossier(registry,path) {
+  if (!registry || registry.error === 'not_found') return '';
+  if (registry.error) return '<p class="notice">No se pudo consultar el registro del expediente.</p>';
+  const names = {solicitante:'Solicitante',documento_identidad:'Documento de identidad',correo:'Correo',direccion_notificacion:'Dirección de notificación',entidad:'Entidad destinataria',observaciones:'Observaciones',clasificacion:'Clasificación',competencia:'Competencia',alertas:'Alertas',fecha_recepcion_legal:'Recepción registrada',anexos:'Anexos reportados',estado_analisis:'Estado del análisis',plazo_dias:'Plazo estimado',documento_redactado:'Documento generado'};
+  const fields=Object.entries(names).filter(([k])=>registry.details?.[k]!=null && registry.details[k]!=='').map(([k,label])=>'<dt>'+label+'</dt><dd>'+escape(typeof registry.details[k]==='object'?JSON.stringify(registry.details[k]):registry.details[k])+'</dd>').join('');
+  const docs=(Array.isArray(registry.files)?registry.files:[]).filter(f=>/^[a-f0-9-]{36}$/i.test(f.id||'')).map(f=>{
+   const url=path+'/documentos/'+f.id, label=f.slot===0?'Petición original':'Anexo '+Number(f.slot);
+   return '<article class="document"><h3>'+label+'</h3><p>'+escape(f.name)+'</p><a class="button" href="'+url+'?vista=1" target="_blank" rel="noopener noreferrer">Ver PDF</a> <a class="button" href="'+url+'">Descargar PDF</a></article>';
+  }).join('');
+  const history=(Array.isArray(registry.history)?registry.history:[]).map(v=>'<li>'+escape(stageName(v.stage))+' · Versión '+escape(v.version)+' · '+escape(v.decision || v.status)+'</li>').join('');
+  return '<section class="registry" aria-label="Ficha del expediente"><h2>Ficha del expediente</h2><dl><dt>Tipo de petición</dt><dd>'+escape(registry.category || 'Por clasificar')+'</dd><dt>Recepción</dt><dd>'+escape(displayDate(registry.receivedAt))+'</dd><dt>Abogado que proyecta</dt><dd>'+escape(registry.assigned?.proyecta || 'Sin nombre registrado')+'</dd><dt>Abogado que firma</dt><dd>'+escape(registry.assigned?.firma || 'Sin nombre registrado')+'</dd>'+fields+'</dl><h3>Petición original y anexos</h3><div class="documents">'+(docs || '<p>Original no disponible para este expediente.</p>')+'</div>'+(history?'<h3>Historial del expediente</h3><ul>'+history+'</ul>':'')+'</section>';
+}
+function renderReview({ caseData: c, registry, nonce, user, statusMessage }) {
   const path = casePath(c?.id);
   if (!path) throw new TypeError('Expected valid case UUID');
   const signature = c.stage === 'firma';
@@ -279,12 +291,12 @@ ${field({ id:'entity', label:'Entidad destinataria', name:'entidad_destinataria'
 <p class="subtitle" id="document-choice" aria-live="polite" hidden></p>
 <noscript><p class="notice">Active JavaScript para registrar una decisión.</p></noscript>
 <button class="submit" type="submit" disabled>Registrar decisión</button><p class="status" id="decision-status" role="status" tabindex="-1" hidden></p></form>` : '<p class="notice">No se pueden registrar decisiones en esta etapa o versión.</p>';
-  return shell({ title:'Revisión de respuesta', nonce, body:header+documents+form, interactive:canReview && versionReady });
+  return shell({ title:'Revisión de respuesta', nonce, body:header+dossier(registry,path)+documents+form, interactive:canReview && versionReady });
 }
 
 function renderQueue({ cases, nonce, user }) {
   const entries = (Array.isArray(cases) ? cases : []).filter(c => c && casePath(c.id));
-  const list = entries.length ? `<ul class="case-list">${entries.map(c => `<li><div><strong>${escape(c.reference || 'Sin radicado registrado')}</strong><small>${escape(stageName(c.stage))} · ${escape(statusName(c.status))}</small><small>Vencimiento: ${escape(displayDate(c.dueAt))}</small></div><a class="button" href="${casePath(c.id)}">Abrir expediente</a></li>`).join('')}</ul>` : '<p class="notice">No hay expedientes disponibles para esta sesión.</p>';
+  const list = entries.length ? `<ul class="case-list">${entries.map(c => `<li><div><strong>${escape(c.reference || 'Sin radicado registrado')}</strong><small>${escape(stageName(c.stage))} · ${escape(statusName(c.status))}</small><small>Vencimiento: ${escape(displayDate(c.dueAt || c.due_at))}</small></div><a class="button" href="${casePath(c.id)}">Abrir expediente</a></li>`).join('')}</ul>` : '<p class="notice">No hay expedientes disponibles para esta sesión.</p>';
   return shell({ title:'Expedientes', nonce, body:`<div class="header"><p class="context">Preludio Legal</p>${logout}</div><h1 id="title">Expedientes</h1><p class="intro">Casos disponibles para su revisión.</p>${list}` });
 }
 
@@ -454,10 +466,30 @@ module.exports=async function handler(req,res){
      'Decisión registrada. El envío a n8n está pendiente; no se notificó al solicitante.'});
   }
   if(!['GET','HEAD'].includes(req.method))return page(405,'Método no permitido','Abre el expediente desde el portal.');
+  if(route==='doc'&&UUID.test(doc||'')){
+   if(process.env.PRELUDIO_REGISTRY_ENABLED!=='true')return page(404,'Documento no disponible','Este archivo no está disponible.');
+   const file=await rpc(c,'preludio_registry_read_review',{p_review:id,p_document:doc},token);
+   if(!file||file.error||!/^[-a-f0-9]{36}\/[0-8]-[a-f0-9]{64}\.pdf$/.test(file.key||''))
+    return page(404,'Documento no disponible','Este archivo no está asignado a la sesión.');
+   // Storage applies the same user's row policy before issuing the link.
+   const bucketPath='/object/sign/preludio-expedientes-demo/'+file.key;
+   const result=await api(c,'/storage/v1'+bucketPath,{body:{expiresIn:60},token});
+   let url;try{const raw=result.signedURL;
+    if(typeof raw!=='string'||!raw.startsWith(bucketPath+'?token='))throw Error();
+    url=new URL('/storage/v1'+raw,c.root);
+    if(url.origin!==c.root||url.pathname!=='/storage/v1'+bucketPath||url.hash||!url.searchParams.get('token'))throw Error();
+   }catch{return page(503,'Documento no disponible','No se pudo abrir el PDF. Intenta nuevamente.');}
+   if(params.get('vista')!=='1')url.searchParams.set('download',String(file.name||'Documento.pdf').replace(/[^\p{L}\p{N} .,()_-]/gu,'_'));
+   res.statusCode=303;res.setHeader('Location',url.href);return res.end();
+  }
   const data=await rpc(c,'preludio_review_read',route==='queue'?{}:{case_id:id,...(route==='doc'?{document_kind:doc}:{})},token);
   if(data?.error)return page(data.error==='unavailable'?503:404,'Expediente no disponible','No pudimos abrirlo para esta cuenta.');
   if(route==='queue')return send(200,renderQueue({cases:Array.isArray(data)?data:[],nonce,user:{id:u.id}}));
-  if(route==='case')return send(200,renderReview({caseData:data,nonce,user:{id:u.id}}));
+  if(route==='case'){
+   const registry=process.env.PRELUDIO_REGISTRY_ENABLED==='true'
+    ?await rpc(c,'preludio_registry_read_review',{p_review:id},token).catch(()=>({error:'unavailable'})):null;
+   return send(200,renderReview({caseData:data,registry,nonce,user:{id:u.id}}));
+  }
   if(doc==='corregido'&&typeof data.pdf_b64==='string'){
    if(!data.pdf_b64.startsWith('JVBERi0')||data.pdf_b64.length>5_333_336)return page(404,'Documento no disponible','No hay PDF para esta versión.');
    const bytes=Buffer.from(data.pdf_b64,'base64');
