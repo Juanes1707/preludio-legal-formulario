@@ -33,6 +33,22 @@
     {
       "source": "/abogado",
       "destination": "/api/abogado"
+    },
+    {
+      "source": "/abogado/expedientes",
+      "destination": "/api/revision?r=queue"
+    },
+    {
+      "source": "/abogado/expedientes/:id",
+      "destination": "/api/revision?r=case&id=:id"
+    },
+    {
+      "source": "/abogado/expedientes/:id/documentos/:doc",
+      "destination": "/api/revision?r=doc&id=:id&doc=:doc"
+    },
+    {
+      "source": "/abogado/expedientes/:id/decision",
+      "destination": "/api/revision?r=decision&id=:id"
     }
   ]
 }
