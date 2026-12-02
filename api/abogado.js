@@ -1,5 +1,7 @@
 const { createHmac, randomBytes, randomUUID } = require('node:crypto');
 const path = '/abogado';
+const reviewEnabled = () => process.env.PRELUDIO_REVIEW_ENABLED === 'true' && process.env.VERCEL_ENV !== 'production';
+const reviewPath = '/abogado/expedientes';
 const cookie = '__Host-preludio_auth';
 const ttl = 3600;
 const css = `
@@ -252,7 +254,7 @@ module.exports = async function handler(req, res) {
   };
   const redirect = (token, age) => {
     res.statusCode = 303;
-    res.setHeader('Location', path);
+    res.setHeader('Location', age && reviewEnabled() ? reviewPath : path);
     res.setHeader('Set-Cookie', setCookie(token, age));
     res.end();
   };
@@ -263,7 +265,12 @@ module.exports = async function handler(req, res) {
       if (!c) return view(200, login(unavailable, true));
       if (!tokenValid(token)) return view(200, login('', false));
       const status = await staffStatus(c, token);
-      if (status === 'authorized') return view(200, signedIn);
+      if (status === 'authorized') {
+        if (!reviewEnabled()) return view(200, signedIn);
+        res.statusCode = 303;
+        res.setHeader('Location', reviewPath);
+        return res.end();
+      }
       if (status === 'unavailable') return view(503, login(retry, false));
       res.setHeader('Set-Cookie', setCookie('', 0));
       return view(200, login(status === 'forbidden' ? forbidden : '', false));
@@ -335,4 +342,5 @@ module.exports = async function handler(req, res) {
     return view(503, login(retry, false));
   }
 };
+
 
