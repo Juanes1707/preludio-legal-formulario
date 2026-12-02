@@ -9,7 +9,7 @@ const status = document.querySelector('#status');
 const params = new URLSearchParams(location.search);
 const productionHost = 'preludio-legal-formulario.vercel.app';
 const host = location.hostname;
-const preview = host !== productionHost && host.endsWith('.vercel.app') && params.get('modo') === 'n8n-test';
+const preview = host !== productionHost && /^[a-z0-9-]+\.vercel\.app$/i.test(host) && params.get('modo') === 'n8n-test';
 const mode = host === productionHost ? (params.get('modo') === 'n8n-test' ? 'test' : 'demo') : preview ? 'test' : 'local';
 const intakePath = 'https://demopreludio.app.n8n.cloud/' + (mode === 'test' ? 'webhook-test/' : 'webhook/') + 'preludio-legal-vercel';
 const access = document.querySelector('#demo-access');
