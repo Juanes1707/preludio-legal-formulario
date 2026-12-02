@@ -7,8 +7,14 @@ const lawyer = document.querySelector('#lawyer');
 const submit = document.querySelector('#submit');
 const status = document.querySelector('#status');
 const params = new URLSearchParams(location.search);
-const mode = params.get('modo') === 'n8n-test' ? 'n8n-test' : 'local';
-const testUrl = 'https://demopreludio.app.n8n.cloud/form-test/preludio-legal-radicar';
+const productionHost = 'preludio-legal-formulario.vercel.app';
+const host = location.hostname;
+const preview = host !== productionHost && host.endsWith('.vercel.app') && params.get('modo') === 'n8n-test';
+const mode = host === productionHost ? (params.get('modo') === 'n8n-test' ? 'test' : 'demo') : preview ? 'test' : 'local';
+const intakePath = 'https://demopreludio.app.n8n.cloud/' + (mode === 'test' ? 'webhook-test/' : 'webhook/') + 'preludio-legal-vercel';
+const access = document.querySelector('#demo-access');
+const accessGroup = document.querySelector('#demo-access-group');
+const notes = document.querySelector('#notes');
 const MB = 1_000_000;
 
 function show(message, error = false) {
@@ -43,7 +49,6 @@ fields.addEventListener('submit', async event => {
   event.preventDefault();
   if (submit.disabled) return;
   submit.disabled = true;
-  let navigating = false;
   try {
     if (!lawyer.value.trim()) {
       show('Escriba el nombre de quien proyecta la respuesta.', true);
@@ -63,26 +68,52 @@ fields.addEventListener('submit', async event => {
       status.focus();
       return;
     }
-    show('Enviando a la escucha de prueba de n8n. La recepción no confirma la creación de un radicado.');
-    fields.action = testUrl;
-    // El formulario nativo envía archivos directamente: Vercel no procesa los PDF.
-    // Evita enviar una parte binaria vacía cuando el usuario no tiene anexos.
-    annexes.disabled = !annexes.files.length;
-    try {
-      HTMLFormElement.prototype.submit.call(fields);
-      navigating = true;
-    } finally {
-      annexes.disabled = false;
+    const token = access.value.trim();
+    if (!token) {
+      show('Ingrese el código privado de acceso a la demo.', true);
+      access.focus();
+      return;
     }
+    const payload = new FormData();
+    payload.append('pdf_peticion', primary.files[0]);
+    for (const file of annexes.files) payload.append('anexos', file);
+    payload.append('abogado', lawyer.value.trim());
+    payload.append('observaciones', notes.value.trim());
+    show('Enviando los archivos a Preludio Legal…');
+    const response = await fetch(intakePath, {
+      method: 'POST', headers: { Authorization: 'Bearer ' + token },
+      body: payload, credentials: 'omit', cache: 'no-store',
+      redirect: 'error', signal: AbortSignal.timeout(25_000),
+    });
+    if (response.status === 401 || response.status === 403) {
+      show('El código de acceso no es válido.', true);
+      access.focus();
+      return;
+    }
+    if (!response.ok) {
+      show('No se recibió un acuse. Revise el estado en n8n antes de repetir el envío.', true);
+      status.focus();
+      return;
+    }
+    const receipt = await response.json();
+    if (receipt?.received !== true || receipt?.mode !== 'demo') throw new Error('Acuse inesperado');
+    fields.reset();
+    describeFiles(primary);
+    describeFiles(annexes);
+    show('Recibimos los archivos de prueba. Este acuse no es un radicado ni confirma el análisis.');
+    status.focus();
   } catch {
-    show('No se pudo preparar el envío. Revise los archivos e intente de nuevo.', true);
+    show('No se pudo comprobar la recepción. Revise el estado en n8n antes de repetir el envío.', true);
     status.focus();
   } finally {
-    if (!navigating) submit.disabled = false;
+    submit.disabled = false;
   }
 });
 window.addEventListener('pageshow', () => { submit.disabled = false; });
 submit.disabled = false;
-if (mode === 'n8n-test') {
-  show('Modo n8n de prueba. Active Execute workflow en la copia antes de enviar. No use documentos reales.');
+accessGroup.hidden = mode === 'local';
+access.disabled = mode === 'local';
+access.required = mode !== 'local';
+if (mode === 'test') {
+  show('Prueba de integración: use solo documentos ficticios. La escucha de prueba debe estar abierta.');
 }
