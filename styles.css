@@ -1,156 +1,162 @@
 :root {
   color-scheme: light;
-  font: 16px/1.5 Arial, Helvetica, sans-serif;
+  font: clamp(15px, 1.07527vw, 20px)/1.42 Arial, Helvetica, sans-serif;
   --ink: #10253c;
-  --muted: #47596a;
-  --navy: #0d2034;
+  --secondary: #506174;
   --paper: #fffdfa;
-  --parchment: #faf8f2;
-  --gold: #b4935b;
-  --ochre: #72501d;
-  --line: #dfd5c3;
+  --backdrop: #f4f0e8;
+  --gold: #c6a464;
+  --gold-text: #76521a;
+  --edge: #ddd2bf;
 }
 * { box-sizing: border-box; }
-body { margin: 0; background: #f2ede3; color: var(--ink); }
-[hidden] { display: none !important; }
-:focus-visible { outline: 2px solid #876028; outline-offset: 3px; }
+body { margin: 0; background: var(--backdrop); color: var(--ink); }
 .shell {
-  width: min(1160px, calc(100% - 4rem));
-  margin: 2.5rem auto;
+  width: min(88.7%, 1650px);
+  margin: clamp(28px, 3.87vw, 72px) auto 5.7vw;
+  display: grid;
+  grid-template-columns: 27.27% minmax(0, 1fr);
+  border: 1px solid var(--edge);
+  border-radius: 1.55rem;
+  overflow: hidden;
   background: var(--paper);
-  border: 1px solid var(--line);
-  border-top: 3px solid var(--gold);
-  box-shadow: 0 18px 54px #18263813;
-  border-radius: .35rem;
+  box-shadow: 0 1.5rem 4.5rem #242a3620;
 }
-.masthead {
-  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
-  gap: .6rem 1.2rem; color: #fffdfa; background: var(--navy); padding: .8rem clamp(1.15rem, 4.5vw, 3.5rem);
+.brand {
+  display: grid;
+  place-items: center;
+  text-align: center;
+  background: radial-gradient(ellipse at 55% 35%, #1e3c58 0%, #132a42 42%, #0b1b2e 84%);
+  border-right: 1px solid #c6a46482;
+  min-width: 0;
+  padding: 1.3rem .8rem;
 }
-.brand-lockup { display: flex; align-items: center; gap: .78rem; }
+.brand-lockup { width: 100%; }
 .seal {
-  flex: none; width: 2.9rem; aspect-ratio: 1; border-radius: 50%;
+  width: min(13.7rem, 78%);
+  aspect-ratio: 1;
+  margin-inline: auto;
+  border-radius: 50%;
   background: url('assets/referencia.png') 12.295% 44.80% / 678.832% auto no-repeat;
 }
-.brand-name { margin: 0; font: 700 1.35rem/1.1 Georgia, serif; }
-.brand-line { margin: .24rem 0 0; color: #ddc79e; font-size: .72rem; }
-.lawyer-access {
-  display: inline-flex; align-items: center; justify-content: center; min-height: 44px; gap: .5rem;
-  padding: .4rem .8rem; border: 1px solid #a98e60; border-radius: .26rem; color: #fffdfa;
-  text-decoration: none; font-size: .84rem; font-weight: 700;
+.brand-name {
+  margin: -.14rem 0 .45rem;
+  color: #f8f6f1;
+  font: bold 2.56rem/1.15 Georgia, 'Times New Roman', serif;
 }
-.lawyer-access:hover { background: #28394a; }
-.masthead :focus-visible { outline-color: #ddc99f; }
-.intro {
-  padding: clamp(1.7rem, 4vw, 3rem) clamp(1.15rem, 4.5vw, 3.5rem);
-  border-bottom: 1px solid var(--line);
+.brand-line { margin: 0; color: #e9c583; font-size: .84rem; letter-spacing: .07em; text-transform: uppercase; }
+.sheet { padding: 2.72rem 3.62rem 2.4rem; }
+.eyebrow { margin: 0 0 .62rem; color: var(--gold-text); font-weight: 700; }
+h1 { margin: 0; font: 500 clamp(2rem, 3.82vw, 3.6rem)/1.05 Georgia, 'Times New Roman', serif; letter-spacing: -.027em; }
+.subtitle { margin: .68rem 0 0; color: var(--secondary); font-size: 1.2rem; }
+.notice { margin: 1.7rem 0 .9rem; padding: .69rem .95rem; border-left: .25rem solid var(--gold); background: #f5ecda; color: #684811; }
+.guidance { margin-bottom: 1.7rem; padding: .73rem 1.18rem; border: 1px solid #e0d6c5; border-radius: .62rem; background: #f9f6f0; color: #405369; }
+.guidance ul { margin: 0; padding-left: 1.25rem; }
+.guidance li + li { margin-top: .23rem; }
+form, .group { display: grid; min-width: 0; }
+form { gap: 1.23rem; }
+.group { gap: .57rem; }
+.field-head { font-variant-numeric: tabular-nums; display: flex; align-items: baseline; justify-content: space-between; gap: .14rem .65rem; flex-wrap: wrap; }
+label { font-size: 1.05rem; font-weight: 700; }
+.required { color: var(--gold-text); }
+.field-head > span, .field-hint { color: var(--secondary); font-size: .89rem; }
+.field-hint { margin: -.19rem 0 0; }
+.file-control { display: flex; position: relative; align-items: center; gap: .9rem; min-height: 4.17rem; border: 1px dashed #a69b86; border-radius: .62rem; padding: .62rem .92rem; background: #faf8f3; }
+.file-input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.chooser { border: 1px solid #b8a27a; border-radius: .48rem; background: #fffdfa; color: var(--ink); padding: .55rem .85rem; font-weight: 700; flex: none; }
+.file-name { min-width: 0; color: var(--secondary); overflow-wrap: anywhere; }
+.file-control:hover .chooser { background: #f1e8d8; }
+input:is([type=text], [type=password]), textarea { width: 100%; border: 1px solid #cec9bd; background: #fff; border-radius: .55rem; padding: .8rem .93rem; font: inherit; color: var(--ink); }
+input:is([type=text], [type=password]) { min-height: 3.17rem; }
+textarea { min-height: 5.75rem; resize: vertical; }
+::placeholder { color: #657387; opacity: 1; }
+.file-control:focus-within, input:focus-visible, textarea:focus-visible, button:focus-visible { outline: .15rem solid #9c702d; outline-offset: .15rem; }
+button { min-height: 3.75rem; background: var(--ink); color: #fff; border: 1px solid #5b6877; border-radius: .55rem; font: 700 1.18rem/1.2 Arial, Helvetica, sans-serif; cursor: pointer; }
+button:hover:not(:disabled) { background: #203d5b; }
+button:disabled { cursor: default; opacity: .72; }
+.status { margin: -.5rem 0 0; padding: .65rem .85rem; border-radius: .4rem; background: #edf3f6; color: var(--ink); }
+.status.error { background: #fbeee8; color: #782d26; }
+[hidden] { display: none !important; }
+@media (max-width: 1100px) {
+  .sheet { padding: 2.15rem 2.4rem; }
+  .brand-line { font-size: .73rem; }
 }
-.eyebrow { margin: 0 0 .62rem; color: var(--ochre); font-size: .88rem; font-weight: 700; }
-.eyebrow span { margin-inline: .25rem; color: #967c52; }
-h1 { margin: 0; font: 500 clamp(2.45rem, 5.15vw, 4.2rem)/.99 Georgia, serif; letter-spacing: -.055em; }
-.subtitle { margin: .75rem 0 0; color: var(--muted); }
-.desk { display: grid; grid-template-columns: minmax(0, 1fr) minmax(14rem, 16rem); }
-.sheet { min-width: 0; padding: 1.6rem clamp(1.15rem, 4.5vw, 3.5rem) 2.25rem; }
-.notice {
-  display: flex; align-items: center; gap: .58rem; margin: 0; padding: .62rem .72rem;
-  border-left: 3px solid var(--gold); color: #624824; background: #f7efde; font-size: .89rem;
+@media (max-width: 760px) {
+  .shell { width: min(94%, 600px); display: block; margin: 1rem auto 2rem; border-radius: 1rem; }
+  .brand { border-right: 0; border-bottom: 1px solid #c6a46482; padding: .95rem 1rem; }
+  .brand-lockup { display: grid; grid-template: auto auto / auto auto; align-items: center; justify-content: center; column-gap: .7rem; text-align: left; }
+  .seal { grid-row: 1 / 3; width: 3.45rem; }
+  .brand-name { margin: 0; font-size: 1.65rem; line-height: 1; }
+  .brand-line { font-size: clamp(.58rem, 2.45vw, .72rem); }
+  .sheet { padding: 1.35rem 1.1rem 1.45rem; }
+  h1 { font-size: clamp(1.95rem, 6.8vw, 2.85rem); }
+  .notice { margin-top: 1.25rem; }
+  .file-control { gap: .55rem; padding-inline: .65rem; }
+  .chooser { padding-inline: .65rem; }
 }
-.demo-tag { flex: none; }
-.guidance { margin: .4rem 0 1.1rem; border-bottom: 1px solid var(--line); padding-inline: .05rem; }
-.guidance summary { min-height: 44px; padding-block: .7rem; cursor: pointer; color: var(--ochre); font-weight: 700; font-size: .87rem; }
-.guidance ul { margin: 0; padding: .12rem 1rem .78rem 1.15rem; color: var(--muted); font-size: .88rem; }
-.guidance li + li { margin-top: .24rem; }
-form, .intake-section, .group, .upload-grid { display: grid; min-width: 0; }
-form { gap: 1.25rem; }
-.intake-section { gap: .83rem; }
-.intake-section + .intake-section { border-top: 1px solid var(--line); padding-top: 1.25rem; }
-.intake-section h2, .dispatch h2 { margin: 0; font: 500 1.6rem/1.12 Georgia, serif; letter-spacing: -.025em; }
-.upload-grid { gap: .9rem; }
-.group { gap: .42rem; }
-.field-head { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: .2rem .65rem; }
-label { font-size: .91rem; font-weight: 700; }
-.required { color: var(--ochre); }
-.field-head > span, .field-hint { margin: 0; color: var(--muted); font-size: .81rem; font-variant-numeric: tabular-nums; }
-.file-control {
-  position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: .52rem .65rem;
-  min-height: 62px; padding: .65rem; background: var(--parchment);
-  border: 1px dashed #a89a80; border-radius: .36rem;
+
+#demo-access-group[hidden] { display: none; }
+
+
+/* Entrada al portal interno, separada de la radicación. */
+.intake-topbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .65rem 1rem; margin-bottom: .7rem; }
+.intake-topbar .eyebrow { margin: 0; }
+.lawyer-access { display: inline-flex; align-items: center; justify-content: center; gap: .45rem; min-height: 2.75rem; padding: .55rem .8rem; border: 1px solid #ba9d66; border-radius: .55rem; background: #f5ecda; color: var(--ink); font-weight: 700; text-decoration: none; }
+.lawyer-access:hover { background: #ebdbb9; }
+.lawyer-access:focus-visible { outline: .15rem solid #9c702d; outline-offset: .15rem; }
+
+/* Radicación: diseño editorial, etapas claras y controles con respuesta visible. */
+body { background: #f4f0e8; }
+.shell { width: min(94%, 1280px); grid-template-columns: 26% minmax(0, 1fr); box-shadow: 0 22px 60px #10253c19; }
+.brand { position: relative; background: #10253c; }
+.brand-lockup { position: sticky; top: 2rem; align-self: start; margin-top: clamp(2.75rem, 8vw, 7rem); }
+.seal { width: min(8.5rem, 78%); margin-bottom: 1rem; box-shadow: 0 0 0 .2rem #c6a46455; }
+.brand-name { font-size: clamp(1.65rem, 3vw, 2.45rem); }
+.brand-caption { margin: 1.15rem auto 0; max-width: 70%; padding-top: .85rem; border-top: 1px solid #c6a46461; color: #e6ddce; font-size: .81rem; letter-spacing: .13em; text-transform: uppercase; }
+.sheet { padding: 2.15rem clamp(1.25rem, 4vw, 3.4rem); }
+.intake-topbar { margin-bottom: 1.35rem; border-bottom: 1px solid var(--edge); padding-bottom: .75rem; }
+.eyebrow { text-transform: uppercase; letter-spacing: .13em; font-size: .82rem; }
+.lawyer-access { min-height: 44px; background: transparent; }
+.subtitle { font-size: 1.06rem; }
+.notice { display: flex; align-items: center; gap: .65rem; border-left: 0; border: 1px solid #e5d4af; border-radius: .55rem; background: #fbf4e4; }
+.demo-tag { border-radius: .26rem; background: #eee0bf; padding: .14rem .4rem; font-size: .74rem; text-transform: uppercase; letter-spacing: .08em; }
+.guidance { margin: 0 0 1.3rem; padding: 0 .8rem; border: 0; border-bottom: 1px solid var(--edge); border-radius: 0; background: transparent; }
+.guidance summary { display: list-item; min-height: 44px; padding: .68rem 0; color: var(--ink); cursor: pointer; font-size: .92rem; font-weight: 700; }
+.guidance ul { padding-bottom: .85rem; }
+.guidance summary:focus-visible { outline: 2px solid #9c702d; }
+.intake-section { display: grid; gap: .85rem; min-width: 0; padding: 1rem 0 .35rem; border-top: 1px solid #e7ddca; }
+.intake-section h2 { display: flex; align-items: center; gap: .55rem; margin: 0; font: 600 1.32rem/1.15 Georgia, serif; }
+.intake-section h2 span { border: 1px solid #ded0b3; border-radius: .32rem; padding: .19rem .32rem; color: var(--gold-text); font: 700 .72rem/1.1 Arial, sans-serif; letter-spacing: .05em; }
+.upload-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .78rem; }
+.upload-grid .group { grid-template-rows: auto 1fr auto; align-content: start; }
+.file-control { flex-direction: column; justify-content: center; align-items: flex-start; gap: .52rem; min-height: 5.2rem; }
+.file-symbol { color: var(--gold-text); }
+.file-control.has-file { border-style: solid; border-color: #748b81; background: #f2f7f3; }
+.file-control.has-file .file-name { color: #294b40; }
+.file-control.is-invalid { border-style: solid; border-color: #ab523c; background: #fbf1ec; }
+.file-control.is-invalid .file-name { color: #782d26; }
+.file-control.is-over { border-color: #986e25; background: #f5ebd8; outline: 2px solid #986e25; }
+.clear-file { justify-self: start; min-height: 44px; padding-inline: .45rem; border: 0; background: none; color: #334d62; font-size: .82rem; text-decoration: underline; }
+.clear-file:hover:not(:disabled) { background: #efe7d6; }
+.intake-section input:focus-visible, .intake-section textarea:focus-visible { border-color: #a47a38; }
+.intake-submit { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .7rem 1rem; }
+.intake-submit p { flex: 1 1 16rem; margin: 0; color: var(--secondary); font-size: .84rem; }
+.intake-submit button { min-height: 48px; padding: .7rem 1rem; font-size: 1rem; }
+.intake-submit button .submit-arrow { margin-left: .5rem; color: #e9c583; }
+.file-control:active .chooser, .lawyer-access:active, .intake-submit button:active:not(:disabled) { transform: translateY(1px); }
+@media (max-width: 760px) {
+  .shell { display: block; }
+  .brand-lockup { position: static; margin-top: 0; }
+  .seal { width: 3.45rem; margin-bottom: 0; }
+  .brand-caption { display: none; }
+  .sheet { padding: 1rem 1.1rem 1.45rem; }
+  .intake-topbar { margin-bottom: 1rem; }
 }
-.file-input { position: absolute; z-index: 1; inset: 0; margin: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
-.file-control:focus-within { outline: 2px solid #876028; outline-offset: 3px; }
-.petition-upload .file-control {
-  display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .18rem .9rem;
-  min-height: 123px; align-content: center; justify-items: start; padding: .9rem 1rem;
-  border-color: #ac8c56; background: #f8f4ea;
-}
-.document-glyph { grid-row: 1 / 4; color: #94723d; }
-.chooser {
-  display: inline-flex; align-items: center; min-height: 44px; gap: .35rem; padding: .32rem .67rem;
-  border: 1px solid #cfb78b; border-radius: .28rem; color: var(--ink); background: #fffdfa; font-weight: 700; font-size: .87rem;
-}
-.drop-note { color: var(--muted); font-size: .78rem; }
-.file-name { min-width: 0; overflow-wrap: anywhere; color: var(--muted); font-size: .84rem; }
-.petition-upload .file-name { grid-column: 2; }
-.file-control:hover .chooser { background: #f0e4cc; }
-.file-symbol { color: var(--ochre); }
-.file-control.has-file { border-color: #708a7b; border-style: solid; background: #f1f6f0; }
-.file-control.has-file .file-name { color: #2e5543; }
-.file-control.is-invalid { border-color: #a65546; border-style: solid; background: #fbefea; }
-.file-control.is-invalid .file-name { color: #842e23; }
-.file-control.is-over { border-color: #876028; outline: 2px solid #876028; background: #f0e4cb; }
-button { font: inherit; cursor: pointer; }
-button:disabled { cursor: default; opacity: .74; }
-.clear-file {
-  min-height: 44px; justify-self: start; border: 0; padding-inline: .4rem;
-  background: transparent; color: #40566a; font-size: .84rem; text-decoration: underline;
-}
-.clear-file:hover { background: #f0e8d6; }
-input:is([type=text],[type=password]), textarea {
-  width: 100%; min-height: 46px; padding: .63rem .7rem; font: inherit; color: var(--ink);
-  border: 1px solid #cfc4b2; border-radius: .3rem; background: #fff;
-}
-textarea { min-height: 4.8rem; resize: vertical; }
-::placeholder { color: #627185; opacity: 1; }
-.intake-submit {
-  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
-  gap: .65rem 1rem; border-top: 1px solid var(--line); padding-top: 1.05rem;
-}
-.intake-submit p { flex: 1 1 13rem; margin: 0; color: var(--muted); font-size: .8rem; }
-.intake-submit button {
-  min-height: 48px; padding: .56rem .9rem; border: 1px solid var(--navy);
-  border-radius: .3rem; color: #fffdfa; background: var(--navy); font-size: .94rem; font-weight: 700;
-}
-.intake-submit button:hover:not(:disabled) { background: #264059; }
-.intake-submit button:active:not(:disabled), .lawyer-access:active { transform: translateY(1px); }
-.intake-submit .submit-arrow { margin-left: .55rem; color: #e5c993; }
-.status { margin: 0; padding: .64rem .72rem; border-left: 3px solid #64879e; background: #eef4f7; color: var(--ink); font-size: .89rem; }
-.status.error { border-color: #a65546; background: #faeee8; color: #782d26; }
-.dispatch {
-  align-self: stretch; min-width: 0; padding: 1.85rem 1.05rem 2rem; border-left: 1px solid var(--line);
-  background: var(--parchment);
-}
-.dispatch-label { margin: 0 0 .5rem; color: var(--ochre); font-size: .76rem; font-weight: 700; }
-.dispatch dl { display: grid; margin: 1.1rem 0; padding: 0; font-size: .82rem; }
-.dispatch dl > div { display: grid; gap: .18rem; padding-block: .55rem; border-top: 1px solid var(--line); }
-.dispatch dt { color: var(--muted); }
-.dispatch dd { margin: 0; overflow-wrap: anywhere; font-weight: 700; font-variant-numeric: tabular-nums; }
-.dispatch label { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .25rem .4rem; font-size: .79rem; }
-#summary-size { color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums; }
-.dispatch progress { width: 100%; height: .55rem; accent-color: #9e7a3d; }
-.dispatch progress.is-over-limit { accent-color: #a65546; }
-.dispatch-foot { margin: 1.15rem 0 0; padding-top: .7rem; border-top: 1px solid var(--line); color: var(--muted); font-size: .77rem; }
-@media (max-width: 720px) {
-  .shell { width: calc(100% - 1.5rem); margin: .85rem auto; }
-  .desk { grid-template-columns: minmax(0, 1fr); }
-  .dispatch { border-left: 0; border-top: 1px solid var(--line); padding: 1.25rem 1.15rem; }
-  .dispatch dl { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .55rem; }
-}
-@media (max-width: 410px) {
-  .lawyer-access { flex: 1 1 100%; justify-content: space-between; }
+@media (max-width: 520px) {
+  .upload-grid { grid-template-columns: minmax(0, 1fr); }
+  .intake-section { padding-top: .85rem; }
   .intake-submit button { width: 100%; }
-  .dispatch dl { grid-template-columns: minmax(0, 1fr); gap: 0; }
-  .dispatch dl > div { grid-template-columns: 1fr 1fr; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .intake-submit button:active:not(:disabled), .lawyer-access:active { transform: none; }
+  .file-control:active .chooser, .lawyer-access:active, .intake-submit button:active:not(:disabled) { transform: none; }
 }

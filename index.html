@@ -7,25 +7,28 @@
   <meta name="referrer" content="no-referrer">
   <meta name="theme-color" content="#10253c">
   <title>Radicar derecho de petición | Preludio Legal</title>
-  <link rel="stylesheet" href="styles.css?v=expediente-v3">
-  <script src="formulario.js?v=expediente-v3" defer></script>
+  <link rel="stylesheet" href="styles.css?v=legal-ui-v2">
+  <script src="formulario.js?v=legal-ui-v2" defer></script>
 </head>
 <body>
-  <main class="shell" aria-labelledby="page-title">
-    <header class="masthead">
-      <div class="brand-lockup" aria-label="Soluciones jurídicas, contables y tributarias">
+  <main class="shell">
+    <aside class="brand" aria-label="Soluciones jurídicas, contables y tributarias">
+      <div class="brand-lockup">
         <div class="seal" aria-hidden="true"></div>
-        <div><p class="brand-name">Soluciones</p><p class="brand-line">Jurídicas · Contables · Tributarias</p></div>
+        <p class="brand-name">Soluciones</p>
+        <p class="brand-line">Jurídicas · Contables · Tributarias</p>
+        <p class="brand-caption">Radicación digital</p>
       </div>
-      <a class="lawyer-access" href="/abogado">Acceso para abogados</a>
-    </header>
-    <div class="intro">
-      <p class="eyebrow">Preludio Legal <span aria-hidden="true">/</span> Mesa de radicación</p>
-      <h1 id="page-title">Radicar derecho de petición</h1>
-      <p class="subtitle">Adjunte el escrito principal y los documentos que respaldan el caso.</p>
-    </div>
-    <div class="desk">
-      <section class="sheet" aria-label="Preparar y radicar petición">
+    </aside>
+    <section class="sheet" aria-labelledby="page-title">
+      <header>
+        <div class="intake-topbar">
+          <p class="eyebrow">Preludio Legal</p>
+          <a class="lawyer-access" href="/abogado">Acceso para abogados <span aria-hidden="true">→</span></a>
+        </div>
+        <h1 id="page-title">Radicar derecho de petición</h1>
+        <p class="subtitle">Adjunte la petición y los documentos que respaldan el caso.</p>
+      </header>
       <p class="notice"><strong class="demo-tag">Demo</strong> Use únicamente datos y documentos ficticios.</p>
       <details class="guidance">
         <summary>Antes de enviar</summary>
@@ -38,15 +41,13 @@
       <noscript><p class="status error">Active JavaScript para validar los archivos y usar el formulario.</p></noscript>
       <form id="intake" method="post" enctype="multipart/form-data">
         <section class="intake-section" aria-labelledby="documents-title">
-          <h2 id="documents-title">Documentos</h2>
+          <h2 id="documents-title"><span aria-hidden="true">01</span> Documentos</h2>
           <div class="upload-grid">
-            <div class="group petition-upload">
+            <div class="group">
               <div class="field-head"><label for="petition">PDF de la petición <span class="required" aria-hidden="true">*</span></label><span id="petition-limit">Hasta 10 MB</span></div>
               <div class="file-control">
                 <input id="petition" name="field-0" class="file-input" type="file" accept=".pdf,application/pdf" required aria-describedby="petition-limit petition-name">
-                <svg class="document-glyph" width="42" height="48" viewBox="0 0 42 48" fill="none" aria-hidden="true"><path d="M9 1h17l9 9v36H9zM26 1v10h9" stroke="currentColor" stroke-width="1.4"/><path d="M15 21h14m-14 7h14m-14 7h9M5 8H2v39h4" stroke="currentColor" stroke-width="1.4"/></svg>
-                <span class="chooser" aria-hidden="true">Seleccionar PDF</span>
-                <span class="drop-note" aria-hidden="true">o arrástrelo hasta aquí</span>
+                <span class="chooser" aria-hidden="true"><span class="file-symbol">↑</span> Seleccionar PDF</span>
                 <span class="file-name" id="petition-name" aria-live="polite">Ningún archivo seleccionado</span>
               </div>
               <button class="clear-file" type="button" data-clear="petition" hidden>Quitar petición</button>
@@ -64,7 +65,7 @@
           <p class="field-hint" id="combined-limit">Máximo 15 MB en total, incluida la petición.</p>
         </section>
         <section class="intake-section" aria-labelledby="details-title">
-          <h2 id="details-title">Datos de revisión</h2>
+          <h2 id="details-title"><span aria-hidden="true">02</span> Datos de revisión</h2>
           <div class="group">
             <label for="lawyer">Abogado asignado <span class="required" aria-hidden="true">*</span></label>
             <input id="lawyer" name="field-2" type="text" placeholder="Nombre de quien proyecta la respuesta" required maxlength="150" autocomplete="off">
@@ -81,24 +82,11 @@
         </section>
         <div class="intake-submit">
           <p>El acuse confirma la recepción, no la asignación de un radicado.</p>
-          <button id="submit" type="submit" disabled><span id="submit-label">Radicar petición</span></button>
+          <button id="submit" type="submit" disabled><span id="submit-label">Radicar petición</span><span class="submit-arrow" aria-hidden="true">→</span></button>
         </div>
         <p id="status" class="status" role="status" aria-live="polite" tabindex="-1" hidden></p>
       </form>
-      </section>
-      <aside class="dispatch" aria-labelledby="dispatch-title">
-        <p class="dispatch-label">Vista previa · No radicado</p>
-        <h2 id="dispatch-title">Resumen del envío</h2>
-        <dl aria-live="polite" aria-atomic="true">
-          <div><dt>Petición</dt><dd id="summary-primary">Sin adjuntar</dd></div>
-          <div><dt>Anexos</dt><dd id="summary-annexes">Ninguno</dd></div>
-          <div><dt>Datos requeridos</dt><dd id="summary-details">Pendientes</dd></div>
-        </dl>
-        <label for="summary-meter">Peso total <span id="summary-size">0 MB de 15 MB</span></label>
-        <progress id="summary-meter" value="0" max="15" aria-describedby="summary-size"></progress>
-        <p class="dispatch-foot">El resumen cambia mientras prepara el envío. No representa un expediente radicado.</p>
-      </aside>
-    </div>
+    </section>
   </main>
 </body>
 </html>
