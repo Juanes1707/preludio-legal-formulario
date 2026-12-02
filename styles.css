@@ -96,3 +96,11 @@ button:disabled { cursor: default; opacity: .72; }
 }
 
 #demo-access-group[hidden] { display: none; }
+
+
+/* Entrada al portal interno, separada de la radicación. */
+.intake-topbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .65rem 1rem; margin-bottom: .7rem; }
+.intake-topbar .eyebrow { margin: 0; }
+.lawyer-access { display: inline-flex; align-items: center; justify-content: center; gap: .45rem; min-height: 2.75rem; padding: .55rem .8rem; border: 1px solid #ba9d66; border-radius: .55rem; background: #f5ecda; color: var(--ink); font-weight: 700; text-decoration: none; }
+.lawyer-access:hover { background: #ebdbb9; }
+.lawyer-access:focus-visible { outline: .15rem solid #9c702d; outline-offset: .15rem; }
