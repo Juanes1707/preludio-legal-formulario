@@ -1,6 +1,6 @@
-const { createHash, createHmac, timingSafeEqual, randomBytes } = require('node:crypto');
+const { randomBytes } = require('node:crypto');
 const path = '/abogado';
-const cookie = '__Host-preludio_legal';
+const cookie = '__Host-preludio_auth';
 const ttl = 3600;
 const css = `
 :root{color-scheme:light;font:16px/1.5 "Segoe UI",Arial,sans-serif;--navy:#10253c;--paper:#fffdfa;--gold:#c6a464;--line:#d8cebc;--text:#516277;--soft:#f5efe3}
@@ -148,8 +148,8 @@ const login = (notice, disabled) => `
 <p class="intro">Ingrese con las credenciales asignadas por el bufete.</p>
 ${notice ? '<p id="acceso-aviso" class="notice'+(disabled?' setup':'')+'" role="'+(disabled?'status':'alert')+'">'+icon('info')+'<span>'+notice+'</span></p>' : ''}
 <form action="/abogado" method="post"${notice?' aria-describedby="acceso-aviso"':''}>
-  <div class="field"><label for="username">Usuario</label><div class="input-shell">
-    <span class="input-icon">${icon('user')}</span><input id="username" name="usuario" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="Su usuario del bufete" maxlength="100" required${disabled?' disabled':''}>
+  <div class="field"><label for="username">Correo del bufete</label><div class="input-shell">
+    <span class="input-icon">${icon('user')}</span><input id="username" name="correo" type="email" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="nombre@bufete.com" maxlength="254" required${disabled?' disabled':''}>
   </div></div>
   <div class="field"><label for="password">Contraseña</label><div class="input-shell password">
     <span class="input-icon">${icon('lock')}</span><input id="password" name="contrasena" type="password" autocomplete="current-password" placeholder="Su contraseña" maxlength="256" aria-describedby="caps" required${disabled?' disabled':''}>
@@ -166,41 +166,121 @@ const signedIn = `
 <form action="/abogado" method="post"><button class="submit" name="accion" value="salir">Cerrar sesión ${icon('arrow',17)}</button></form>`;
 
 const unavailable = 'El acceso del equipo aún no está configurado. Solicite ayuda al administrador del bufete.';
-const invalid = 'El usuario o la contraseña no coinciden. Revise sus datos e inténtelo de nuevo.';
-const now = () => Math.floor(Date.now()/1000);
-const compare = (a,b) => timingSafeEqual(createHash('sha256').update(a).digest(),createHash('sha256').update(b).digest());
-const sign = (session, user, password, key) => createHmac('sha256',key).update(JSON.stringify([user,password,session])).digest('base64url');
-const setCookie = (value,age) => cookie+'='+value+'; Max-Age='+age+'; Path=/; Secure; HttpOnly; SameSite=Strict';
+const invalid = 'El correo o la contraseña no coinciden. Revise sus datos e inténtelo de nuevo.';
+const forbidden = 'Esta cuenta no tiene acceso al portal. Consulte al administrador del bufete.';
+const retry = 'No pudimos verificar el acceso en este momento. Vuelva a intentarlo.';
+const tokenValid = token => typeof token === 'string' && token.length < 3500 && /^[\w-]+\.[\w-]+\.[\w-]+$/.test(token);
+const setCookie = (value, age) => cookie + '=' + value + '; Max-Age=' + age + '; Path=/; Secure; HttpOnly; SameSite=Strict';
 
-module.exports = function handler(req,res) {
+function config() {
+  const { SUPABASE_URL: url, SUPABASE_PUBLISHABLE_KEY: key } = process.env;
+  // Este portal de prueba se vincula solo al proyecto Preludio Legal.
+  if (!/^https:\/\/nojvfpxojqoxdwksdqiq\.supabase\.co\/?$/.test(url || '') || !/^sb_publishable_[A-Za-z0-9_-]+$/.test(key || '')) return null;
+  return { url: url.replace(/\/$/, ''), key };
+}
+
+const readToken = headers => String(headers.cookie || '').split(';')
+  .map(s => s.trim()).find(s => s.startsWith(cookie + '='))?.slice(cookie.length + 1) || '';
+
+async function requestApi(c, route, { token, body, method = 'GET' } = {}) {
+  if (token && !tokenValid(token)) return { status: 401, data: null };
+  const headers = { apikey: c.key, Accept: 'application/json' };
+  if (token) headers.Authorization = 'Bearer ' + token;
+  if (body) headers['Content-Type'] = 'application/json';
+  const response = await fetch(c.url + route, {
+    method, headers, body: body && JSON.stringify(body), cache: 'no-store',
+    signal: AbortSignal.timeout(6500), redirect: 'error',
+  });
+  return { status: response.status, data: await response.json().catch(() => null) };
+}
+
+async function staffStatus(c, token) {
+  const user = await requestApi(c, '/auth/v1/user', { token });
+  if (user.status === 401 || user.status === 403) return 'expired';
+  if (user.status !== 200 || !/^[0-9a-f-]{36}$/i.test(user.data?.id || '')) return 'unavailable';
+  const rows = await requestApi(c, '/rest/v1/preludio_staff?select=role,active&user_id=eq.' + user.data.id + '&limit=1', { token });
+  if (rows.status !== 200 || !Array.isArray(rows.data)) return 'unavailable';
+  const row = rows.data[0];
+  return row?.active === true && ['abogado', 'administrador'].includes(row.role) ? 'authorized' : 'forbidden';
+}
+
+function validOrigin(h) {
+  const hosts = ['preludio-legal-formulario.vercel.app', process.env.VERCEL_URL,
+    process.env.VERCEL_BRANCH_URL, process.env.VERCEL_PROJECT_PRODUCTION_URL].filter(Boolean);
+  return hosts.includes(h.host) && h.origin === 'https://' + h.host &&
+    (!h['sec-fetch-site'] || h['sec-fetch-site'] === 'same-origin');
+}
+
+module.exports = async function handler(req, res) {
   const h = req.headers;
   const nonce = randomBytes(18).toString('base64');
-  res.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'nonce-"+nonce+"'; style-src 'nonce-"+nonce+"'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
-  res.setHeader('Cache-Control','private, no-store, max-age=0');
-  res.setHeader('Referrer-Policy','same-origin');
-  res.setHeader('X-Robots-Tag','noindex, nofollow, noarchive');
-  res.setHeader('X-Content-Type-Options','nosniff');
-  const view = (status, html) => {res.statusCode=status;res.setHeader('Content-Type','text/html; charset=utf-8');res.end(req.method==='HEAD'?undefined:shell(nonce,html));};
-  const redirect = (token,age) => {res.statusCode=303;res.setHeader('Location',path);res.setHeader('Set-Cookie',setCookie(token,age));res.end();};
-  const {PRELUDIO_ABOGADO_USUARIO:user, PRELUDIO_ABOGADO_PASSWORD:password, PRELUDIO_ABOGADO_SESSION_KEY:key} = process.env;
-  const configured = Boolean(user && password?.length>=24 && password.length<=256 && key?.length>=32);
-  if(req.method==='GET'||req.method==='HEAD') {
-    const value=(h.cookie||'').split(';').map(s=>s.trim()).find(s=>s.startsWith(cookie+'='))?.slice(cookie.length+1)||'';
-    const parsed=/^(\d{10})\.([A-Za-z0-9_-]{22})\.([A-Za-z0-9_-]{43})$/.exec(value);
-    const valid=configured&&parsed&&+parsed[1]>now()&&+parsed[1]<=now()+ttl&&compare(parsed[3],sign(parsed[1]+'.'+parsed[2],user,password,key));
-    return view(200,valid?signedIn:login(configured?'':unavailable,!configured));
+  res.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'nonce-" + nonce + "'; style-src 'nonce-" + nonce + "'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
+  res.setHeader('Cache-Control', 'private, no-store, max-age=0');
+  res.setHeader('Referrer-Policy', 'same-origin');
+  res.setHeader('X-Robots-Tag', 'noindex, nofollow, noarchive');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+
+  const view = (status, html) => {
+    res.statusCode = status;
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.end(req.method === 'HEAD' ? undefined : shell(nonce, html));
+  };
+  const redirect = (token, age) => {
+    res.statusCode = 303;
+    res.setHeader('Location', path);
+    res.setHeader('Set-Cookie', setCookie(token, age));
+    res.end();
+  };
+  const c = config();
+  const token = readToken(h);
+  try {
+    if (req.method === 'GET' || req.method === 'HEAD') {
+      if (!c) return view(200, login(unavailable, true));
+      if (!tokenValid(token)) return view(200, login('', false));
+      const status = await staffStatus(c, token);
+      if (status === 'authorized') return view(200, signedIn);
+      if (status === 'unavailable') return view(503, login(retry, false));
+      res.setHeader('Set-Cookie', setCookie('', 0));
+      return view(200, login(status === 'forbidden' ? forbidden : '', false));
+    }
+    if (req.method !== 'POST') {
+      res.statusCode = 405;
+      res.setHeader('Allow', 'GET, HEAD, POST');
+      return res.end();
+    }
+    if (!validOrigin(h)) return view(403, login('Abra de nuevo la pantalla de ingreso para continuar.', !c));
+    if (!/^application\/x-www-form-urlencoded(?:;|$)/i.test(h['content-type'] || '') ||
+        Number(h['content-length']) > 4096) return view(415, login('Vuelva a enviar los datos desde el formulario.', !c));
+    const data = typeof req.body === 'string' ? Object.fromEntries(new URLSearchParams(req.body)) : req.body;
+    if (data?.accion === 'salir') {
+      if (c && tokenValid(token)) {
+        await requestApi(c, '/auth/v1/logout?scope=local', { token, method: 'POST' }).catch(() => {});
+      }
+      return redirect('', 0);
+    }
+    if (!c) return view(503, login(unavailable, true));
+    const { correo, contrasena } = data || {};
+    if (typeof correo !== 'string' || typeof contrasena !== 'string' ||
+        correo.length > 254 || contrasena.length > 256 || !contrasena || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correo.trim())) {
+      return view(401, login(invalid, false));
+    }
+    const session = await requestApi(c, '/auth/v1/token?grant_type=password', {
+      method: 'POST',
+      body: { email: correo.trim().toLowerCase(), password: contrasena },
+    });
+    if (session.status === 429) return view(429, login('Demasiados intentos. Espere unos minutos antes de volver a ingresar.', false));
+    if ([400, 401, 403].includes(session.status)) return view(401, login(invalid, false));
+    if (session.status !== 200 || !tokenValid(session.data?.access_token) ||
+        !Number.isInteger(session.data?.expires_in) || session.data.expires_in < 1) return view(503, login(retry, false));
+    const access = session.data.access_token;
+    const status = await staffStatus(c, access);
+    if (status !== 'authorized') {
+      await requestApi(c, '/auth/v1/logout?scope=local', { token: access, method: 'POST' }).catch(() => {});
+      return view(status === 'forbidden' ? 403 : 503, login(status === 'forbidden' ? forbidden : retry, false));
+    }
+    // No refresh cookie: al vencer esta sesión de demo se pide iniciar de nuevo.
+    return redirect(access, Math.min(ttl, session.data.expires_in));
+  } catch {
+    return view(503, login(retry, false));
   }
-  if(req.method!=='POST'){res.statusCode=405;res.setHeader('Allow','GET, HEAD, POST');return res.end();}
-  const hosts=['preludio-legal-formulario.vercel.app',process.env.VERCEL_URL,process.env.VERCEL_BRANCH_URL,process.env.VERCEL_PROJECT_PRODUCTION_URL].filter(Boolean);
-  if(!hosts.includes(h.host)||h.origin!=='https://'+h.host||(h['sec-fetch-site']&&h['sec-fetch-site']!=='same-origin'))return view(403,login('Abra de nuevo la pantalla de ingreso para continuar.',!configured));
-  if(!configured)return view(503,login(unavailable,true));
-  if(!/^application\/x-www-form-urlencoded(?:;|$)/i.test(h['content-type']||'')||Number(h['content-length'])>4096)return view(415,login('Vuelva a enviar los datos desde el formulario.',false));
-  const data=typeof req.body==='string'?Object.fromEntries(new URLSearchParams(req.body)):req.body;
-  if(data?.accion==='salir')return redirect('',0);
-  const {usuario,contrasena}=data||{};
-  if(typeof usuario!=='string'||typeof contrasena!=='string'||usuario.length>100||contrasena.length>256)return view(401,login(invalid,false));
-  const correctUser=compare(usuario.trim(),user), correctPassword=compare(contrasena,password);
-  if(!correctUser||!correctPassword)return view(401,login(invalid,false));
-  const token=(now()+ttl)+'.'+randomBytes(16).toString('base64url');
-  return redirect(token+'.'+sign(token,user,password,key),ttl);
 };
