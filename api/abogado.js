@@ -1,4 +1,4 @@
-const { randomBytes } = require('node:crypto');
+const { createHmac, randomBytes, randomUUID } = require('node:crypto');
 const path = '/abogado';
 const cookie = '__Host-preludio_auth';
 const ttl = 3600;
@@ -145,7 +145,7 @@ const shell = (nonce, view) => `<!doctype html>
 
 const login = (notice, disabled) => `
 <p class="badge">${icon('lock',14)} Acceso restringido</p><h1 id="titulo">Acceso de abogados</h1>
-<p class="intro">Ingrese con las credenciales asignadas por el bufete.</p>
+<p class="intro">Ingrese con las credenciales asignadas por el bufete. Por seguridad, tiene hasta 5 intentos cada 15 minutos.</p>
 ${notice ? '<p id="acceso-aviso" class="notice'+(disabled?' setup':'')+'" role="'+(disabled?'status':'alert')+'">'+icon('info')+'<span>'+notice+'</span></p>' : ''}
 <form action="/abogado" method="post"${notice?' aria-describedby="acceso-aviso"':''}>
   <div class="field"><label for="username">Correo del bufete</label><div class="input-shell">
@@ -172,11 +172,36 @@ const retry = 'No pudimos verificar el acceso en este momento. Vuelva a intentar
 const tokenValid = token => typeof token === 'string' && token.length < 3500 && /^[\w-]+\.[\w-]+\.[\w-]+$/.test(token);
 const setCookie = (value, age) => cookie + '=' + value + '; Max-Age=' + age + '; Path=/; Secure; HttpOnly; SameSite=Strict';
 
+const rateMax = 5;
+const limitKeyPattern = /^[a-f0-9]{64}$/;
+const limitUnavailable = 'No pudimos verificar el límite de intentos. Vuelva a intentarlo en unos minutos.';
+
+async function attemptLimit(c, correo, attempt, action) {
+  const subject = createHmac('sha256', c.limitKey).update('preludio-login:' + correo).digest('hex');
+  const result = await requestApi(c, '/rest/v1/rpc/preludio_login_attempt', {
+    method: 'POST',
+    body: { p_key: c.limitKey, p_subject: subject, p_attempt: attempt, p_action: action },
+  });
+  const data = result.data;
+  if (result.status !== 200 || !data || data.error ||
+      (action === 'take' ? typeof data.allowed !== 'boolean' ||
+        !Number.isInteger(data.remaining) || data.remaining < 0 || data.remaining >= rateMax ||
+        !Number.isInteger(data.retry_after) || data.retry_after < 1 || data.retry_after > 900
+        : data.ok !== true)) {
+    throw new Error('Login limiter unavailable');
+  }
+  return data;
+}
+
+function failedAttempt(remaining) {
+  return invalid + (remaining === 1 ? ' Le queda 1 intento.' : ' Le quedan ' + remaining + ' intentos.');
+}
+
 function config() {
-  const { SUPABASE_URL: url, SUPABASE_PUBLISHABLE_KEY: key } = process.env;
+  const { SUPABASE_URL: url, SUPABASE_PUBLISHABLE_KEY: key, PRELUDIO_LOGIN_LIMIT_KEY: limitKey } = process.env;
   // Este portal de prueba se vincula solo al proyecto Preludio Legal.
   if (!/^https:\/\/nojvfpxojqoxdwksdqiq\.supabase\.co\/?$/.test(url || '') || !/^sb_publishable_[A-Za-z0-9_-]+$/.test(key || '')) return null;
-  return { url: url.replace(/\/$/, ''), key };
+  return { url: url.replace(/\/$/, ''), key, limitKey };
 }
 
 const readToken = headers => String(headers.cookie || '').split(';')
@@ -264,14 +289,40 @@ module.exports = async function handler(req, res) {
         correo.length > 254 || contrasena.length > 256 || !contrasena || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correo.trim())) {
       return view(401, login(invalid, false));
     }
+    if (!limitKeyPattern.test(c.limitKey || '')) return view(503, login(limitUnavailable, false));
+    const email = correo.trim().toLowerCase();
+    const attempt = randomUUID();
+    const count = await attemptLimit(c, email, attempt, 'take').catch(() => null);
+    if (!count) return view(503, login(limitUnavailable, false));
+    const blocked = () => {
+      res.setHeader('Retry-After', String(count.retry_after));
+      const minutes = Math.ceil(count.retry_after / 60);
+      return view(429, login('No le quedan intentos para este correo. Vuelva a intentarlo en ' +
+        (minutes === 1 ? '1 minuto.' : minutes + ' minutos.'), false));
+    };
+    if (!count.allowed) return blocked();
+
+    const refund = () => attemptLimit(c, email, attempt, 'refund').catch(() => {});
     const session = await requestApi(c, '/auth/v1/token?grant_type=password', {
       method: 'POST',
-      body: { email: correo.trim().toLowerCase(), password: contrasena },
-    });
-    if (session.status === 429) return view(429, login('Demasiados intentos. Espere unos minutos antes de volver a ingresar.', false));
-    if ([400, 401, 403].includes(session.status)) return view(401, login(invalid, false));
-    if (session.status !== 200 || !tokenValid(session.data?.access_token) ||
-        !Number.isInteger(session.data?.expires_in) || session.data.expires_in < 1) return view(503, login(retry, false));
+      body: { email, password: contrasena },
+    }).catch(() => null);
+    // Los fallos del proveedor no se presentan como errores de contraseña.
+    if (session?.status === 429) {
+      await refund();
+      return view(429, login('El servicio de acceso está recibiendo demasiadas solicitudes. Espere unos minutos antes de intentar de nuevo.', false));
+    }
+    if ([400, 401, 403].includes(session?.status) &&
+        ['invalid_credentials', 'email_not_confirmed', 'user_banned', 'user_not_found'].includes(session?.data?.error_code)) {
+      return count.remaining ? view(401, login(failedAttempt(count.remaining), false)) : blocked();
+    }
+    if (session?.status !== 200 || !tokenValid(session.data?.access_token) ||
+        !Number.isInteger(session.data?.expires_in) || session.data.expires_in < 1) {
+      await refund();
+      return view(503, login(retry, false));
+    }
+    // La contraseña válida ya se verificó; un perfil deshabilitado sigue sin poder entrar.
+    await attemptLimit(c, email, attempt, 'reset').catch(() => {});
     const access = session.data.access_token;
     const status = await staffStatus(c, access);
     if (status !== 'authorized') {
@@ -284,3 +335,4 @@ module.exports = async function handler(req, res) {
     return view(503, login(retry, false));
   }
 };
+
