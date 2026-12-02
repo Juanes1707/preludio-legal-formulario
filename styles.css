@@ -66,8 +66,8 @@ label { font-size: 1.05rem; font-weight: 700; }
 .chooser { border: 1px solid #b8a27a; border-radius: .48rem; background: #fffdfa; color: var(--ink); padding: .55rem .85rem; font-weight: 700; flex: none; }
 .file-name { min-width: 0; color: var(--secondary); overflow-wrap: anywhere; }
 .file-control:hover .chooser { background: #f1e8d8; }
-input[type=text], textarea { width: 100%; border: 1px solid #cec9bd; background: #fff; border-radius: .55rem; padding: .8rem .93rem; font: inherit; color: var(--ink); }
-input[type=text] { min-height: 3.17rem; }
+input:is([type=text], [type=password]), textarea { width: 100%; border: 1px solid #cec9bd; background: #fff; border-radius: .55rem; padding: .8rem .93rem; font: inherit; color: var(--ink); }
+input:is([type=text], [type=password]) { min-height: 3.17rem; }
 textarea { min-height: 5.75rem; resize: vertical; }
 ::placeholder { color: #657387; opacity: 1; }
 .file-control:focus-within, input:focus-visible, textarea:focus-visible, button:focus-visible { outline: .15rem solid #9c702d; outline-offset: .15rem; }
@@ -94,3 +94,5 @@ button:disabled { cursor: default; opacity: .72; }
   .file-control { gap: .55rem; padding-inline: .65rem; }
   .chooser { padding-inline: .65rem; }
 }
+
+#demo-access-group[hidden] { display: none; }
