@@ -1,48 +1,133 @@
+const styles = '\n\n:root {\n      color-scheme: light;\n      --navy: #10253c;\n      --ink: #12263b;\n      --gold: #caaa6d;\n      --gold-dark: #795720;\n      --paper: #fffdfa;\n      --ivory: #f4f0e8;\n      --muted: #526171;\n      --line: #d8d4cb;\n      font: 16px/1.5 "Segoe UI", Arial, sans-serif;\n      color: var(--ink);\n      background: var(--ivory);\n    }\n    *, *::before, *::after { box-sizing: border-box; }\n    @media print { html { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }\n    body { margin: 0; }\n    .layout {\n      display: grid;\n      grid-template-columns: 300px minmax(0, 1fr);\n      margin: 48px auto;\n      width: min(1100px, calc(100% - 64px));\n      overflow: hidden;\n      border: 1px solid #ded5c5;\n      border-radius: 20px;\n      background: var(--paper);\n      box-shadow: 0 18px 60px #18263a12;\n    }\n    .brand {\n      display: flex;\n      flex-direction: column;\n      align-items: center;\n      justify-content: center;\n      gap: 24px;\n      padding: 36px 24px;\n      border-inline-end: 1px solid #a68751;\n      background: radial-gradient(ellipse at 55% 34%, #1d3856, #0b1b2e 72%);\n      color: #fbfaf6;\n      text-align: center;\n    }\n    .seal {\n      position: relative;\n      width: 172px;\n      height: 172px;\n      overflow: hidden;\n      border-radius: 50%;\n      box-shadow: 0 0 0 5px #caaa6d27, 0 12px 25px #0712208c;\n      background: #11263f;\n      flex: none;\n    }\n    .seal::before, .seal::after {\n      content: "";\n      position: absolute;\n      top: 0;\n      right: 0;\n      bottom: 0;\n      left: 0;\n      background-image: url("/assets/referencia.png");\n      background-size: 678.832% auto;\n      background-position: 12.295% 44.80%;\n    }\n    .seal::after {\n      transform: scaleX(-1);\n      clip-path: polygon(0 74%, 12% 74%, 28% 80%, 29% 95%, 18% 100%, 0 100%);\n    }\n    .brand-name { margin: 0; }\n    .brand-name strong {\n      display: block;\n      font: 600 31px/1.1 Georgia, serif;\n    }\n    .brand-name span {\n      display: block;\n      margin-top: 9px;\n      color: #e2c58c;\n      font-size: 11px;\n      letter-spacing: .075em;\n      text-transform: uppercase;\n    }\n    .content { min-width: 0; padding: 36px 48px 32px; }\n    .context { margin: 0 0 7px; color: var(--gold-dark); font-size: 13px; font-weight: 650; }\n    h1 {\n      margin: 0;\n      font: 500 clamp(2.05rem, 4.2vw, 2.85rem)/1.1 Georgia, serif;\n      letter-spacing: -.035em;\n    }\n    .intro { margin: 9px 0 21px; color: var(--muted); }\n\n    .layout {\n      grid-template-columns: 39% minmax(0, 1fr);\n      width: min(1154px, calc(100% - 48px));\n      margin: 66px auto;\n      min-height: 620px;\n    }\n    .brand {\n      justify-content: center;\n      gap: 20px;\n      padding: 40px 22px;\n    }\n    .brand-name span { margin-top: 7px; }\n    .seal { width: 176px; height: 176px; margin-bottom: 12px; }\n    .content { padding: 48px 56px 38px; }\n    .context { text-transform: uppercase; letter-spacing: .12em; }\n    h1 { font-size: clamp(2rem, 4.5vw, 2.85rem); }\n    .intro { margin: 10px 0 24px; font-size: 15px; }\n    form { margin: 0; }\n    .field { margin-bottom: 14px; }\n    label { display: block; margin-bottom: 5px; font-size: 14px; font-weight: 650; }\n    .input {\n      width: 100%;\n      min-height: 45px;\n      padding: 10px 12px;\n      border: 1px solid var(--line);\n      border-radius: 7px;\n      background: #fff;\n      color: var(--ink);\n      font: inherit;\n      font-size: 14px;\n    }\n    .input::placeholder { color: #657283; opacity: 1; }\n    .password { position: relative; }\n    .password .input { padding-inline-end: 88px; }\n    button { font: inherit; }\n    .reveal {\n      position: absolute;\n      top: 5px;\n      right: 6px;\n      bottom: 5px;\n      padding: 0 9px;\n      border: 0;\n      border-radius: 5px;\n      color: var(--gold-dark);\n      background: #f8f3e8;\n      font-size: 12px;\n      font-weight: 650;\n      cursor: pointer;\n    }\n    .submit {\n      width: 100%;\n      min-height: 45px;\n      margin-top: 4px;\n      padding: 9px 14px;\n      border: 1px solid var(--navy);\n      border-radius: 7px;\n      background: var(--navy);\n      color: #fff;\n      font-weight: 650;\n      cursor: pointer;\n    }\n    .submit:hover { background: #213b55; }\n    .alternate {\n      display: flex;\n      flex-wrap: wrap;\n      align-items: baseline;\n      justify-content: space-between;\n      padding-top: 16px;\n      margin: 20px 0 0;\n      border-top: 1px solid #e7dfd0;\n      color: var(--muted);\n      font-size: 14px;\n    }\n    .text-button {\n      padding: 0;\n      border: 0;\n      background: transparent;\n      color: var(--gold-dark);\n      font-weight: 650;\n      text-decoration: underline;\n      text-underline-offset: 3px;\n      cursor: pointer;\n    }\n    .hint { margin: 6px 0 14px; color: var(--muted); font-size: 13px; }\n    .status { margin: 9px 0 0; color: var(--muted); font-size: 13px; }\n    .status:empty { margin: 0; }\n    :focus-visible { outline: 2px solid var(--gold-dark); outline-offset: 3px; }\n    @media (max-width: 840px) {\n      .content { padding: 38px 34px; }\n    }\n    @media (max-width: 660px) {\n      .layout { width: min(480px, calc(100% - 28px)); margin: 22px auto; grid-template-columns: 1fr; min-height: 0; }\n      .brand { flex-direction: row; padding: 19px 14px; text-align: left; border-inline-end: 0; border-bottom: 1px solid #a68751; }\n      .seal { width: 66px; height: 66px; margin: 0 11px 0 0; }\n      .brand-name strong { font-size: 24px; }\n      .brand-name span { font-size: 9px; margin-top: 4px; }\n      .content { padding: 26px 22px 28px; }\n      .intro { margin-bottom: 18px; }\n    }\n  ';
 const { createHash, createHmac, timingSafeEqual, randomBytes } = require('node:crypto');
-const path = '/abogado';
-const cookie = '__Host-preludio_legal';
-const ttl = 3600;
-const css = ':root{color-scheme:light;font:16px/1.5 "Segoe UI",Arial,sans-serif;background:#f4f0e8;color:#10253c}*{box-sizing:border-box}body{margin:0}.layout{display:grid;grid-template-columns:39% 1fr;max-width:1154px;width:calc(100% - 48px);min-height:620px;margin:40px auto;border:1px solid #ded5c5;border-radius:22px;overflow:hidden;background:#fffdfa;box-shadow:0 18px 60px #18263a14}.brand{display:grid;place-content:center;justify-items:center;gap:25px;padding:36px 20px;text-align:center;color:#fbfaf6;border-right:1px solid #a68751;background:radial-gradient(ellipse at 54% 35%,#1b3550,#0c1c2d 73%)}.seal{width:176px;aspect-ratio:1;border-radius:50%;background:url(/assets/referencia.png) 12.295% 44.80% / 678.832% auto no-repeat;box-shadow:0 0 0 5px #caaa6d27,0 12px 25px #0712208c}.brand strong{display:block;font:700 39px/1.2 Georgia,serif}.brand small{color:#e2c58c;letter-spacing:.07em;text-transform:uppercase}.content{padding:54px 9.5%;min-width:0}.eyebrow{color:#795720;font-weight:700;letter-spacing:.12em;text-transform:uppercase;margin:0 0 8px}h1{font:500 clamp(2rem,4.3vw,3.5rem)/1.08 Georgia,serif;letter-spacing:-.045em;margin:0}.intro{color:#526171;margin:14px 0 28px}.field{margin:0 0 16px}label{display:block;font-weight:650;margin-bottom:6px}input{font:inherit;display:block;width:100%;padding:11px 13px;border:1px solid #d8d4cb;border-radius:8px;background:#fff;color:#10253c;min-height:51px}.pw{position:relative}.pw input{padding-right:90px}button{font:inherit;cursor:pointer}.reveal{position:absolute;right:6px;top:5px;bottom:5px;padding:0 9px;border:0;border-radius:6px;background:#f8f3e8;color:#795720;font-size:.85rem;font-weight:650}.submit{width:100%;min-height:50px;margin-top:3px;padding:10px 16px;border:0;border-radius:8px;background:#10253c;color:white;font-weight:700}.submit:hover{background:#233f5c}.submit:disabled{opacity:.55;cursor:not-allowed}.alternate{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;border-top:1px solid #e5ddcf;padding-top:17px;margin-top:22px;color:#526171}.alternate details[open]{width:100%}.alternate summary{color:#795720;font-weight:650;cursor:pointer;text-decoration:underline;text-underline-offset:3px}.notice{color:#8c2d27}.private{border:1px solid #d8d4cb;padding:15px;border-radius:8px;color:#526171;background:#f8f4ec}:focus-visible{outline:2px solid #795720;outline-offset:3px}@media(max-width:660px){.layout{grid-template-columns:1fr;margin:14px auto;width:calc(100% - 28px);min-height:0}.brand{grid-auto-flow:column;align-items:center;gap:12px;padding:17px;border:0;border-bottom:1px solid #a68751;text-align:left}.seal{width:70px}.brand strong{font-size:25px}.brand small{font-size:10px}.content{padding:28px 22px 34px}}';
-const script = "const field=document.getElementById('password'), toggle=document.getElementById('reveal'); if(field&&toggle){toggle.hidden=false;toggle.addEventListener('click',()=>{const show=field.type==='password';field.type=show?'text':'password';toggle.textContent=show?'Ocultar':'Mostrar';toggle.setAttribute('aria-pressed',String(show));});}";
-const shell = (nonce, view) => '<!doctype html><html lang="es-CO"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Acceso de abogados | Preludio Legal</title><style nonce="'+nonce+'">'+css+'</style><script nonce="'+nonce+'" type="module">'+script+'</script><main class="layout"><header class="brand"><div class="seal" role="img" aria-label="Logotipo de Soluciones Jurídicas, Contables y Tributarias"></div><div><strong>Soluciones</strong><small>Jurídicas · Contables · Tributarias</small></div></header><section class="content" aria-labelledby="titulo"><p class="eyebrow">Preludio Legal</p>'+view+'</section></main></html>';
-const login = (notice, disabled) => '<h1 id="titulo">Acceso de abogados</h1><p class="intro">Inicie sesión para revisar los borradores de respuesta a derechos de petición.</p><form action="/abogado" method="post"><div class="field"><label for="username">Usuario</label><input id="username" name="usuario" autocomplete="username" placeholder="Ingrese su usuario" maxlength="100" required></div><div class="field"><label for="password">Contraseña</label><div class="pw"><input id="password" name="contrasena" type="password" autocomplete="current-password" placeholder="Ingrese su contraseña" maxlength="256" required><button type="button" class="reveal" id="reveal" aria-controls="password" aria-pressed="false" hidden>Mostrar</button></div></div><button class="submit" type="submit"'+(disabled?' disabled':'')+'>Iniciar sesión</button>'+(notice?'<p class="notice" role="alert">'+notice+'</p>':'')+'</form><div class="alternate"><span>¿Es su primer ingreso?</span><details><summary>Solicitar acceso</summary><p>Contacte al administrador del bufete para solicitar acceso.</p></details></div>';
-const signedIn = '<h1 id="titulo">Portal de abogados</h1><p class="intro">Sesión iniciada.</p><p class="private">La revisión de expedientes y borradores se habilitará en la siguiente etapa. Aquí aún no se muestran documentos ni se modifica su estado.</p><form action="/abogado" method="post"><button class="submit" name="accion" value="salir">Cerrar sesión</button></form>';
-const unavailable = 'El ingreso aún no está habilitado. Solicite al administrador del bufete que configure el acceso.';
-const invalid = 'El usuario o la contraseña no coinciden. Revise sus datos e inténtelo de nuevo.';
-const now = () => Math.floor(Date.now()/1000);
-const compare = (a,b) => timingSafeEqual(createHash('sha256').update(a).digest(),createHash('sha256').update(b).digest());
-const sign = (session, user, password, key) => createHmac('sha256',key).update(JSON.stringify([user,password,session])).digest('base64url');
-const setCookie = (value,age) => cookie+'='+value+'; Max-Age='+age+'; Path=/; Secure; HttpOnly; SameSite=Strict';
 
-module.exports = function handler(req,res) {
-  const h = req.headers;
+const cookieName = '__Host-preludio_legal';
+const duration = 60 * 60;
+const portal = '/abogado';
+const messages = {
+  invalid: 'El usuario o la contraseña no coinciden. Revise sus datos e inténtelo de nuevo.',
+  unavailable: 'El ingreso todavía no está habilitado. Solicite al administrador del bufete que configure el acceso.',
+  blocked: 'No se pudo validar el origen del formulario. Abra de nuevo la pantalla de ingreso.',
+};
+
+const script = `
+const password = document.getElementById('password');
+const toggle = document.getElementById('toggle-password');
+if (password && toggle) {
+  toggle.hidden = false;
+  toggle.addEventListener('click', () => {
+    const visible = password.type === 'password';
+    password.type = visible ? 'text' : 'password';
+    toggle.textContent = visible ? 'Ocultar' : 'Mostrar';
+    toggle.setAttribute('aria-pressed', String(visible));
+  });
+}
+`;
+
+function rendered({ logged = false, warning = '', disabled = false, nonce }) {
+  return `<!doctype html>
+<html lang="es-CO"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${logged ? 'Portal de abogados' : 'Acceso de abogados'} | Preludio Legal</title>
+<style nonce="${nonce}">${styles}
+.reveal[hidden]{display:none}.status:not(:empty){color:#8c2d27;margin:12px 0}.submit:disabled{opacity:.55;cursor:not-allowed}
+details[open] p{margin:.65em 0 0} summary{cursor:pointer} .private-note{padding:16px;border:1px solid var(--line);border-radius:7px;background:#f8f4ec}
+</style><script nonce="${nonce}" defer type="module">${script}</script></head>
+<body><main class="layout">
+<header class="brand"><div class="seal" role="img" aria-label="Logotipo de Soluciones Jurídicas, Contables y Tributarias"></div>
+<p class="brand-name"><strong>Soluciones</strong><span>Jurídicas · Contables · Tributarias</span></p></header>
+<section class="content" aria-labelledby="portal-title"><p class="context">Preludio Legal</p>
+${logged ? `
+<h1 id="portal-title">Portal de abogados</h1>
+<p class="intro">Sesión iniciada.</p>
+<p class="private-note">La pantalla de revisión de expedientes y borradores se habilitará en la siguiente etapa. Esta pantalla aún no muestra documentos ni modifica el estado de un expediente.</p>
+<form method="post" action="${portal}"><button class="submit" type="submit" name="accion" value="salir">Cerrar sesión</button></form>
+` : `
+<h1 id="portal-title">Acceso de abogados</h1>
+<p class="intro">Inicie sesión para revisar los borradores de respuesta a derechos de petición.</p>
+<form method="post" action="${portal}" aria-labelledby="portal-title">
+<div class="field"><label for="username">Usuario</label>
+<input class="input" id="username" name="usuario" autocomplete="username" placeholder="Ingrese su usuario" maxlength="100" required></div>
+<div class="field"><label for="password">Contraseña</label><div class="password">
+<input class="input" id="password" name="contrasena" type="password" autocomplete="current-password" placeholder="Ingrese su contraseña" maxlength="256" required>
+<button class="reveal" id="toggle-password" type="button" aria-controls="password" aria-pressed="false" hidden>Mostrar</button></div></div>
+<button class="submit" type="submit"${disabled ? ' disabled' : ''}>Iniciar sesión</button>
+${warning ? '<p class="status" role="alert">'+warning+'</p>' : ''}
+</form>
+<div class="alternate"><span>¿Es su primer ingreso?</span><details><summary class="text-button">Solicitar acceso</summary><p>Contacte al administrador del bufete para solicitar una cuenta autorizada.</p></details></div>
+`}
+</section></main></body></html>`;
+}
+
+function equal(left, right) {
+  const digest = v => createHash('sha256').update(v).digest();
+  return timingSafeEqual(digest(left), digest(right));
+}
+function configuration() {
+  const { PRELUDIO_ABOGADO_USUARIO: username, PRELUDIO_ABOGADO_PASSWORD: password, PRELUDIO_ABOGADO_SESSION_KEY: key } = process.env;
+  return username && password?.length >= 24 && password.length <= 256 && key?.length >= 32 ? { username, password, key } : null;
+}
+function signature(value, config) {
+  return createHmac('sha256', config.key)
+    .update(JSON.stringify([config.username, config.password, value])).digest('base64url');
+}
+function cookie(value, age) {
+  return `${cookieName}=${value}; Max-Age=${age}; Path=/; HttpOnly; Secure; SameSite=Strict`;
+}
+function validSession(req, config) {
+  if (!config) return false;
+  const raw = (req.headers.cookie || '').split(';').map(s => s.trim()).find(s => s.startsWith(cookieName + '='));
+  const parts = raw?.slice(cookieName.length + 1).split('.') || [];
+  if (parts.length !== 3 || !/^\d{10}$/.test(parts[0]) || !/^[A-Za-z0-9_-]{22}$/.test(parts[1]) || !/^[A-Za-z0-9_-]{43}$/.test(parts[2])) return false;
+  const now = Math.floor(Date.now()/1000);
+  return Number(parts[0]) > now && Number(parts[0]) <= now + duration && equal(parts[2], signature(parts[0]+'.'+parts[1], config));
+}
+function allowedOrigin(req) {
+  const hosts = ['preludio-legal-formulario.vercel.app', process.env.VERCEL_URL, process.env.VERCEL_BRANCH_URL, process.env.VERCEL_PROJECT_PRODUCTION_URL].filter(Boolean);
+  const site = req.headers['sec-fetch-site'];
+  return (!site || site === 'same-origin') && hosts.includes(req.headers.host) && req.headers.origin === 'https://' + req.headers.host;
+}
+function form(req) {
+  if (!/^application\/x-www-form-urlencoded(?:;|$)/i.test(req.headers['content-type'] || '')) return null;
+  if (Number(req.headers['content-length']) > 4096) return null;
+  if (typeof req.body === 'string') return Object.fromEntries(new URLSearchParams(req.body));
+  return req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : null;
+}
+
+module.exports = function handler(req, res) {
+  res.setHeader('Cache-Control', 'private, no-store, max-age=0');
+  res.setHeader('X-Robots-Tag', 'noindex, nofollow, noarchive');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'same-origin');
   const nonce = randomBytes(18).toString('base64');
-  res.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'nonce-"+nonce+"'; style-src 'nonce-"+nonce+"'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'");
-  res.setHeader('Cache-Control','private, no-store, max-age=0');
-  res.setHeader('Referrer-Policy','same-origin');
-  res.setHeader('X-Robots-Tag','noindex, nofollow, noarchive');
-  res.setHeader('X-Content-Type-Options','nosniff');
-  const view = (status, html) => {res.statusCode=status;res.setHeader('Content-Type','text/html; charset=utf-8');res.end(req.method==='HEAD'?undefined:shell(nonce,html));};
-  const redirect = (token,age) => {res.statusCode=303;res.setHeader('Location',path);res.setHeader('Set-Cookie',setCookie(token,age));res.end();};
-  const {PRELUDIO_ABOGADO_USUARIO:user, PRELUDIO_ABOGADO_PASSWORD:password, PRELUDIO_ABOGADO_SESSION_KEY:key} = process.env;
-  const configured = Boolean(user && password?.length>=24 && password.length<=256 && key?.length>=32);
-  if(req.method==='GET'||req.method==='HEAD') {
-    const value=(h.cookie||'').split(';').map(s=>s.trim()).find(s=>s.startsWith(cookie+'='))?.slice(cookie.length+1)||'';
-    const parsed=/^(\d{10})\.([A-Za-z0-9_-]{22})\.([A-Za-z0-9_-]{43})$/.exec(value);
-    const valid=configured&&parsed&&+parsed[1]>now()&&+parsed[1]<=now()+ttl&&compare(parsed[3],sign(parsed[1]+'.'+parsed[2],user,password,key));
-    return view(200,valid?signedIn:login(configured?'':unavailable,!configured));
+  res.setHeader('Content-Security-Policy', `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`);
+  const conf = configuration();
+  const page = (code, opts = {}) => {
+    res.statusCode = code;
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.end(req.method === 'HEAD' ? undefined : rendered({ nonce, ...opts }));
+  };
+  if (req.method === 'GET' || req.method === 'HEAD') return page(200, { logged: validSession(req, conf), disabled: !conf, warning: conf ? '' : messages.unavailable });
+  if (req.method !== 'POST') {
+    res.statusCode = 405;
+    res.setHeader('Allow', 'GET, HEAD, POST');
+    return res.end();
   }
-  if(req.method!=='POST'){res.statusCode=405;res.setHeader('Allow','GET, HEAD, POST');return res.end();}
-  const hosts=['preludio-legal-formulario.vercel.app',process.env.VERCEL_URL,process.env.VERCEL_BRANCH_URL,process.env.VERCEL_PROJECT_PRODUCTION_URL].filter(Boolean);
-  if(!hosts.includes(h.host)||h.origin!=='https://'+h.host||(h['sec-fetch-site']&&h['sec-fetch-site']!=='same-origin'))return view(403,login('Abra de nuevo la pantalla de ingreso para continuar.',!configured));
-  if(!configured)return view(503,login(unavailable,true));
-  if(!/^application\/x-www-form-urlencoded(?:;|$)/i.test(h['content-type']||'')||Number(h['content-length'])>4096)return view(415,login('Vuelva a enviar los datos desde el formulario.',false));
-  const data=typeof req.body==='string'?Object.fromEntries(new URLSearchParams(req.body)):req.body;
-  if(data?.accion==='salir')return redirect('',0);
-  const {usuario,contrasena}=data||{};
-  if(typeof usuario!=='string'||typeof contrasena!=='string'||usuario.length>100||contrasena.length>256)return view(401,login(invalid,false));
-  const correctUser=compare(usuario.trim(),user), correctPassword=compare(contrasena,password);
-  if(!correctUser||!correctPassword)return view(401,login(invalid,false));
-  const token=(now()+ttl)+'.'+randomBytes(16).toString('base64url');
-  return redirect(token+'.'+sign(token,user,password,key),ttl);
+  if (!allowedOrigin(req)) return page(403, { warning: messages.blocked });
+  const data = form(req);
+  if (!data) return page(415, { warning: messages.blocked });
+  const redirect = token => {
+    res.statusCode = 303;
+    res.setHeader('Set-Cookie', token);
+    res.setHeader('Location', portal);
+    res.end();
+  };
+  if (data.accion === 'salir') return redirect(cookie('', 0));
+  if (!conf) return page(503, { warning: messages.unavailable, disabled: true });
+  const { usuario, contrasena } = data;
+  if (typeof usuario !== 'string' || typeof contrasena !== 'string' || usuario.length > 100 || contrasena.length > 256) return page(401, { warning: messages.invalid });
+  const userMatches = equal(usuario.trim(), conf.username);
+  const passwordMatches = equal(contrasena, conf.password);
+  if (!userMatches || !passwordMatches) return page(401, { warning: messages.invalid });
+  const payload = (Math.floor(Date.now()/1000) + duration) + '.' + randomBytes(16).toString('base64url');
+  return redirect(cookie(payload + '.' + signature(payload, conf), duration));
 };
