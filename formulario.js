@@ -17,6 +17,34 @@ const access = document.querySelector('#demo-access');
 const accessGroup = document.querySelector('#demo-access-group');
 const notes = document.querySelector('#notes');
 const MB = 1_000_000;
+const summary = Object.fromEntries(['primary', 'annexes', 'details', 'size', 'meter'].map(key => [
+  key, document.querySelector('#summary-' + key),
+]));
+const fileStates = new WeakMap();
+const formatMegabytes = new Intl.NumberFormat('es-CO', { maximumFractionDigits: 2 });
+
+function setSummary(node, text) {
+  if (node && node.textContent !== text) node.textContent = text;
+}
+
+function refreshSummary() {
+  const main = fileStates.get(primary);
+  const extras = fileStates.get(annexes);
+  const count = annexes.files.length;
+  setSummary(summary.primary, main === 'invalid' ? 'Revise el archivo' : main === 'checking' ? 'Comprobando…' : main === 'ready' ? 'PDF adjunto' : 'Sin adjuntar');
+  const countText = count === 1 ? '1 adjunto' : count + ' adjuntos';
+  setSummary(summary.annexes, count ? countText + (extras === 'invalid' ? ' · revisar' : extras === 'checking' ? ' · comprobando' : '') : 'Ninguno');
+  const detailsReady = lawyer.value.trim() && (mode === 'local' || access.value.trim());
+  setSummary(summary.details, detailsReady ? 'Completos' : 'Pendientes');
+  const weight = [...primary.files, ...annexes.files].reduce((sum, file) => sum + file.size, 0) / MB;
+  const weightText = weight > 0 && weight < 0.01 ? 'Menos de 0,01' : formatMegabytes.format(weight);
+  setSummary(summary.size, weight > 15 ? weightText + ' MB · supera 15 MB' : weightText + ' MB de 15 MB');
+  if (summary.meter) {
+    summary.meter.value = Math.min(weight, 15);
+    summary.meter.classList.toggle('is-over-limit', weight > 15);
+  }
+}
+
 
 function show(message, error = false) {
   status.textContent = message;
@@ -36,6 +64,8 @@ async function describeFiles(input) {
   input.removeAttribute('aria-invalid');
   if (clear) clear.hidden = !files.length;
   text.textContent = files.length ? 'Comprobando PDF…' : 'Ningún archivo seleccionado';
+  fileStates.set(input, files.length ? 'checking' : 'empty');
+  refreshSummary();
   if (!files.length) return;
   let issue;
   try { issue = await validate(input); } catch { issue = 'No se pudo leer el PDF. Vuelva a seleccionarlo.'; }
@@ -44,6 +74,8 @@ async function describeFiles(input) {
   control.classList.toggle('has-file', !issue);
   control.classList.toggle('is-invalid', !!issue);
   if (issue) input.setAttribute('aria-invalid', 'true');
+  fileStates.set(input, issue ? 'invalid' : 'ready');
+  refreshSummary();
 }
 
 for (const input of [primary, annexes]) {
@@ -173,6 +205,9 @@ submit.disabled = false;
 accessGroup.hidden = mode === 'local';
 access.disabled = mode === 'local';
 access.required = mode !== 'local';
+lawyer.addEventListener('input', refreshSummary);
+access.addEventListener('input', refreshSummary);
+refreshSummary();
 if (mode === 'test') {
   show('Prueba de integración: use solo documentos ficticios. La escucha de prueba debe estar abierta.');
 }
