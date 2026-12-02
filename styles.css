@@ -56,7 +56,7 @@ h1 { margin: 0; font: 500 clamp(2rem, 3.82vw, 3.6rem)/1.05 Georgia, 'Times New R
 form, .group { display: grid; min-width: 0; }
 form { gap: 1.23rem; }
 .group { gap: .57rem; }
-.field-head { display: flex; align-items: baseline; justify-content: space-between; gap: .14rem .65rem; flex-wrap: wrap; }
+.field-head { font-variant-numeric: tabular-nums; display: flex; align-items: baseline; justify-content: space-between; gap: .14rem .65rem; flex-wrap: wrap; }
 label { font-size: 1.05rem; font-weight: 700; }
 .required { color: var(--gold-text); }
 .field-head > span, .field-hint { color: var(--secondary); font-size: .89rem; }
@@ -104,3 +104,59 @@ button:disabled { cursor: default; opacity: .72; }
 .lawyer-access { display: inline-flex; align-items: center; justify-content: center; gap: .45rem; min-height: 2.75rem; padding: .55rem .8rem; border: 1px solid #ba9d66; border-radius: .55rem; background: #f5ecda; color: var(--ink); font-weight: 700; text-decoration: none; }
 .lawyer-access:hover { background: #ebdbb9; }
 .lawyer-access:focus-visible { outline: .15rem solid #9c702d; outline-offset: .15rem; }
+
+/* Radicación: diseño editorial, etapas claras y controles con respuesta visible. */
+body { background: #f4f0e8; }
+.shell { width: min(94%, 1280px); grid-template-columns: 26% minmax(0, 1fr); box-shadow: 0 22px 60px #10253c19; }
+.brand { position: relative; background: #10253c; }
+.brand-lockup { position: sticky; top: 2rem; align-self: start; margin-top: clamp(2.75rem, 8vw, 7rem); }
+.seal { width: min(8.5rem, 78%); margin-bottom: 1rem; box-shadow: 0 0 0 .2rem #c6a46455; }
+.brand-name { font-size: clamp(1.65rem, 3vw, 2.45rem); }
+.brand-caption { margin: 1.15rem auto 0; max-width: 70%; padding-top: .85rem; border-top: 1px solid #c6a46461; color: #e6ddce; font-size: .81rem; letter-spacing: .13em; text-transform: uppercase; }
+.sheet { padding: 2.15rem clamp(1.25rem, 4vw, 3.4rem); }
+.intake-topbar { margin-bottom: 1.35rem; border-bottom: 1px solid var(--edge); padding-bottom: .75rem; }
+.eyebrow { text-transform: uppercase; letter-spacing: .13em; font-size: .82rem; }
+.lawyer-access { min-height: 44px; background: transparent; }
+.subtitle { font-size: 1.06rem; }
+.notice { display: flex; align-items: center; gap: .65rem; border-left: 0; border: 1px solid #e5d4af; border-radius: .55rem; background: #fbf4e4; }
+.demo-tag { border-radius: .26rem; background: #eee0bf; padding: .14rem .4rem; font-size: .74rem; text-transform: uppercase; letter-spacing: .08em; }
+.guidance { margin: 0 0 1.3rem; padding: 0 .8rem; border: 0; border-bottom: 1px solid var(--edge); border-radius: 0; background: transparent; }
+.guidance summary { display: list-item; min-height: 44px; padding: .68rem 0; color: var(--ink); cursor: pointer; font-size: .92rem; font-weight: 700; }
+.guidance ul { padding-bottom: .85rem; }
+.guidance summary:focus-visible { outline: 2px solid #9c702d; }
+.intake-section { display: grid; gap: .85rem; min-width: 0; padding: 1rem 0 .35rem; border-top: 1px solid #e7ddca; }
+.intake-section h2 { display: flex; align-items: center; gap: .55rem; margin: 0; font: 600 1.32rem/1.15 Georgia, serif; }
+.intake-section h2 span { border: 1px solid #ded0b3; border-radius: .32rem; padding: .19rem .32rem; color: var(--gold-text); font: 700 .72rem/1.1 Arial, sans-serif; letter-spacing: .05em; }
+.upload-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .78rem; }
+.upload-grid .group { grid-template-rows: auto 1fr auto; align-content: start; }
+.file-control { flex-direction: column; justify-content: center; align-items: flex-start; gap: .52rem; min-height: 5.2rem; }
+.file-symbol { color: var(--gold-text); }
+.file-control.has-file { border-style: solid; border-color: #748b81; background: #f2f7f3; }
+.file-control.has-file .file-name { color: #294b40; }
+.file-control.is-invalid { border-style: solid; border-color: #ab523c; background: #fbf1ec; }
+.file-control.is-invalid .file-name { color: #782d26; }
+.file-control.is-over { border-color: #986e25; background: #f5ebd8; outline: 2px solid #986e25; }
+.clear-file { justify-self: start; min-height: 44px; padding-inline: .45rem; border: 0; background: none; color: #334d62; font-size: .82rem; text-decoration: underline; }
+.clear-file:hover:not(:disabled) { background: #efe7d6; }
+.intake-section input:focus-visible, .intake-section textarea:focus-visible { border-color: #a47a38; }
+.intake-submit { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .7rem 1rem; }
+.intake-submit p { flex: 1 1 16rem; margin: 0; color: var(--secondary); font-size: .84rem; }
+.intake-submit button { min-height: 48px; padding: .7rem 1rem; font-size: 1rem; }
+.intake-submit button .submit-arrow { margin-left: .5rem; color: #e9c583; }
+.file-control:active .chooser, .lawyer-access:active, .intake-submit button:active:not(:disabled) { transform: translateY(1px); }
+@media (max-width: 760px) {
+  .shell { display: block; }
+  .brand-lockup { position: static; margin-top: 0; }
+  .seal { width: 3.45rem; margin-bottom: 0; }
+  .brand-caption { display: none; }
+  .sheet { padding: 1rem 1.1rem 1.45rem; }
+  .intake-topbar { margin-bottom: 1rem; }
+}
+@media (max-width: 520px) {
+  .upload-grid { grid-template-columns: minmax(0, 1fr); }
+  .intake-section { padding-top: .85rem; }
+  .intake-submit button { width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .file-control:active .chooser, .lawyer-access:active, .intake-submit button:active:not(:disabled) { transform: none; }
+}
