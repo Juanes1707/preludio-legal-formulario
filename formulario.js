@@ -5,6 +5,7 @@ const primary = document.querySelector('#petition');
 const annexes = document.querySelector('#attachments');
 const lawyer = document.querySelector('#lawyer');
 const submit = document.querySelector('#submit');
+const submitLabel = document.querySelector('#submit-label');
 const status = document.querySelector('#status');
 const params = new URLSearchParams(location.search);
 const productionHost = 'preludio-legal-formulario.vercel.app';
@@ -23,14 +24,62 @@ function show(message, error = false) {
   status.hidden = false;
 }
 
-function describeFiles(input) {
+const selections = new WeakMap();
+async function describeFiles(input) {
   const files = [...input.files];
-  document.querySelector('#' + input.id + '-name').textContent =
-    files.length ? files.map(file => file.name).join(', ') : 'Ningún archivo seleccionado';
+  const revision = (selections.get(input) || 0) + 1;
+  selections.set(input, revision);
+  const text = document.querySelector('#' + input.id + '-name');
+  const control = input.closest('.file-control');
+  const clear = document.querySelector('[data-clear="' + input.id + '"]');
+  control.classList.remove('has-file', 'is-invalid');
+  input.removeAttribute('aria-invalid');
+  if (clear) clear.hidden = !files.length;
+  text.textContent = files.length ? 'Comprobando PDF…' : 'Ningún archivo seleccionado';
+  if (!files.length) return;
+  let issue;
+  try { issue = await validate(input); } catch { issue = 'No se pudo leer el PDF. Vuelva a seleccionarlo.'; }
+  if (selections.get(input) !== revision) return;
+  text.textContent = issue || files.map(file => file.name).join(', ');
+  control.classList.toggle('has-file', !issue);
+  control.classList.toggle('is-invalid', !!issue);
+  if (issue) input.setAttribute('aria-invalid', 'true');
 }
 
 for (const input of [primary, annexes]) {
+  const control = input.closest('.file-control');
   input.addEventListener('change', () => describeFiles(input));
+  document.querySelector('[data-clear="' + input.id + '"]')?.addEventListener('click', () => {
+    input.value = '';
+    describeFiles(input);
+    input.focus();
+  });
+  if (typeof DataTransfer !== 'function') continue;
+  for (const type of ['dragenter', 'dragover']) {
+    control.addEventListener(type, event => {
+      if (!event.dataTransfer.types.includes('Files')) return;
+      event.preventDefault();
+      control.classList.add('is-over');
+    });
+  }
+  control.addEventListener('dragleave', event => {
+    if (!control.contains(event.relatedTarget)) control.classList.remove('is-over');
+  });
+  control.addEventListener('drop', event => {
+    control.classList.remove('is-over');
+    const files = [...event.dataTransfer.files];
+    if (!files.length) return;
+    event.preventDefault();
+    if (!input.multiple && files.length > 1) {
+      show('Seleccione un solo PDF para la petición. Los demás archivos van en anexos.', true);
+      status.focus();
+      return;
+    }
+    const selection = new DataTransfer();
+    for (const file of files) selection.items.add(file);
+    input.files = selection.files;
+    describeFiles(input);
+  });
 }
 
 async function validate(input) {
@@ -80,6 +129,8 @@ fields.addEventListener('submit', async event => {
     payload.append('abogado', lawyer.value.trim());
     payload.append('observaciones', notes.value.trim());
     show('Enviando los archivos a Preludio Legal…');
+    if (submitLabel) submitLabel.textContent = 'Enviando…';
+    submit.setAttribute('aria-busy', 'true');
     const response = await fetch(intakePath, {
       method: 'POST', headers: { Authorization: 'Bearer ' + token },
       body: payload, credentials: 'omit', cache: 'no-store',
@@ -107,9 +158,17 @@ fields.addEventListener('submit', async event => {
     status.focus();
   } finally {
     submit.disabled = false;
+    submit.removeAttribute('aria-busy');
+    if (submitLabel) submitLabel.textContent = 'Radicar petición';
   }
 });
-window.addEventListener('pageshow', () => { submit.disabled = false; });
+window.addEventListener('pageshow', () => {
+  submit.disabled = false;
+  submit.removeAttribute('aria-busy');
+  if (submitLabel) submitLabel.textContent = 'Radicar petición';
+  describeFiles(primary);
+  describeFiles(annexes);
+});
 submit.disabled = false;
 accessGroup.hidden = mode === 'local';
 access.disabled = mode === 'local';
