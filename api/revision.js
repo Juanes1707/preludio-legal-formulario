@@ -41,7 +41,7 @@ button,input,select,textarea{font:inherit}
 .content{min-width:0;padding:30px 39px 34px}
 .header{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px 12px;margin-bottom:6px}
 .context{margin:0;color:var(--gold-ink);font-size:.85rem;font-weight:750}
-.back{display:inline-flex;align-items:center;min-height:44px;color:#42566d;text-decoration:underline;text-underline-offset:3px;font-size:.88rem}.back:hover{color:var(--navy)}
+.back{display:inline-flex;align-items:center;min-height:44px;color:#42566d;text-decoration:underline;text-underline-offset:3px;font-size:.88rem}.back:hover{color:var(--navy)}.account-nav{display:flex;align-items:center;gap:14px;flex-wrap:wrap}.logout-form{margin:0}.logout-form button{border:0;background:none;cursor:pointer;padding:0;font:inherit;font-size:.88rem}
 h1{font:500 clamp(2.05rem,4.4vw,3.05rem)/1.08 Georgia,serif;letter-spacing:-.035em;margin:0}
 .intro{margin:7px 0 15px;color:var(--muted);overflow-wrap:anywhere}
 .meta{display:flex;flex-wrap:wrap;gap:8px 21px;margin:0 0 12px;padding:10px 12px;border:1px solid var(--line);border-radius:7px;color:var(--muted);font-size:.83rem}
@@ -230,6 +230,7 @@ function field({ id, label, name, value, type = 'text', required = false, max = 
   return `<div class="field${wide ? ' wide' : ''}"><label for="${id}">${label}${required ? ' <span class="required" aria-hidden="true">*</span>' : ''}</label><input id="${id}" name="${name}" type="${type}" value="${escape(value)}" maxlength="${max}"${required ? ' required' : ''}></div>`;
 }
 
+const logout = '<form class="logout-form" method="post" action="/abogado"><button type="submit" class="back" name="accion" value="salir">Cerrar sesión</button></form>';
 function renderReview({ caseData: c, nonce, user, statusMessage }) {
   const path = casePath(c?.id);
   if (!path) throw new TypeError('Expected valid case UUID');
@@ -239,7 +240,7 @@ function renderReview({ caseData: c, nonce, user, statusMessage }) {
   const version = versionReady ? String(Number(c.version)) : 'No registrada';
   const message = typeof statusMessage === 'string' ? statusMessage : statusMessage?.message;
   const status = message ? `<p class="notice${statusMessage?.kind === 'error' ? ' error' : ''}" role="status">${escape(message)}</p>` : '';
-  const header = `<div class="header"><p class="context">Preludio Legal</p><a class="back" href="${queuePath}">Volver a expedientes</a></div>
+  const header = `<div class="header"><p class="context">Preludio Legal</p><div class="account-nav"><a class="back" href="${queuePath}">Volver a expedientes</a>${logout}</div></div>
 <h1 id="title">Revisión de respuesta</h1><p class="intro">Derecho de petición · ${escape(c.reference || 'Sin radicado registrado')} · Versión ${escape(version)}</p>
 <dl class="meta"><div><dt>Etapa</dt><dd>${escape(stageName(c.stage))}</dd></div><div><dt>Estado</dt><dd>${escape(statusName(c.status))}</dd></div><div><dt>Vencimiento registrado</dt><dd>${escape(displayDate(c.dueAt))}</dd></div></dl>
 ${status}
@@ -284,7 +285,7 @@ ${field({ id:'entity', label:'Entidad destinataria', name:'entidad_destinataria'
 function renderQueue({ cases, nonce, user }) {
   const entries = (Array.isArray(cases) ? cases : []).filter(c => c && casePath(c.id));
   const list = entries.length ? `<ul class="case-list">${entries.map(c => `<li><div><strong>${escape(c.reference || 'Sin radicado registrado')}</strong><small>${escape(stageName(c.stage))} · ${escape(statusName(c.status))}</small><small>Vencimiento: ${escape(displayDate(c.dueAt))}</small></div><a class="button" href="${casePath(c.id)}">Abrir expediente</a></li>`).join('')}</ul>` : '<p class="notice">No hay expedientes disponibles para esta sesión.</p>';
-  return shell({ title:'Expedientes', nonce, body:`<div class="header"><p class="context">Preludio Legal</p><a class="back" href="/abogado">Volver al portal</a></div><h1 id="title">Expedientes</h1><p class="intro">Casos disponibles para su revisión.</p>${list}` });
+  return shell({ title:'Expedientes', nonce, body:`<div class="header"><p class="context">Preludio Legal</p>${logout}</div><h1 id="title">Expedientes</h1><p class="intro">Casos disponibles para su revisión.</p>${list}` });
 }
 
 module.exports = { renderReview, renderQueue };
