@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="es-CO">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#10253c">
+  <title>Radicar derecho de petición | Preludio Legal</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="formulario.js" defer></script>
+</head>
+<body>
+  <main class="shell">
+    <aside class="brand" aria-label="Soluciones jurídicas, contables y tributarias">
+      <div class="brand-lockup">
+        <div class="seal" aria-hidden="true"></div>
+        <p class="brand-name">Soluciones</p>
+        <p class="brand-line">Jurídicas · Contables · Tributarias</p>
+      </div>
+    </aside>
+    <section class="sheet" aria-labelledby="page-title">
+      <header>
+        <p class="eyebrow">Preludio Legal</p>
+        <h1 id="page-title">Radicar derecho de petición</h1>
+        <p class="subtitle">Formulario interno del bufete.</p>
+      </header>
+      <p class="notice"><strong>Demo.</strong> Use solo personas, empresas y documentos ficticios.</p>
+      <div class="guidance">
+        <ul>
+          <li>Solo se aceptan PDF con texto seleccionable, también para los anexos.</li>
+          <li>Los datos del peticionario se extraen del PDF.</li>
+          <li>La fecha de recepción es la hora de envío de este formulario (en producción, la del correo).</li>
+        </ul>
+      </div>
+      <noscript><p class="status error">Active JavaScript para validar los archivos y usar el formulario.</p></noscript>
+      <form id="intake" method="post" enctype="multipart/form-data">
+        <div class="group">
+          <div class="field-head"><label for="petition">PDF de la petición <span class="required" aria-hidden="true">*</span></label><span id="petition-limit">Máx. 10 MB por PDF</span></div>
+          <div class="file-control">
+            <input id="petition" name="field-0" class="file-input" type="file" accept=".pdf,application/pdf" required aria-describedby="petition-limit petition-name">
+            <span class="chooser" aria-hidden="true">Seleccionar archivo</span>
+            <span class="file-name" id="petition-name" aria-live="polite">Ningún archivo seleccionado</span>
+          </div>
+        </div>
+        <div class="group">
+          <div class="field-head"><label for="attachments">Anexos en PDF (opcional)</label><span id="attachments-limit">Máx. 10 MB por PDF</span></div>
+          <div class="file-control">
+            <input id="attachments" name="field-1" class="file-input" type="file" accept=".pdf,application/pdf" multiple aria-describedby="attachments-limit combined-limit attachments-name">
+            <span class="chooser" aria-hidden="true">Elegir archivos</span>
+            <span class="file-name" id="attachments-name" aria-live="polite">Ningún archivo seleccionado</span>
+          </div>
+          <p class="field-hint" id="combined-limit">Máx. 15 MB en total por envío, incluida la petición.</p>
+        </div>
+        <div class="group">
+          <label for="lawyer">Abogado asignado (proyecta) <span class="required" aria-hidden="true">*</span></label>
+          <input id="lawyer" name="field-2" type="text" placeholder="Nombre de quien proyecta la respuesta" required maxlength="150" autocomplete="off">
+        </div>
+        <div class="group">
+          <label for="notes">Observaciones</label>
+          <textarea id="notes" name="field-3" placeholder="Contexto útil para el análisis (opcional)" maxlength="2000"></textarea>
+        </div>
+        <input name="field-4" type="hidden" value="">
+        <button id="submit" type="submit" disabled>Radicar</button>
+        <p id="status" class="status" role="status" aria-live="polite" tabindex="-1" hidden></p>
+      </form>
+    </section>
+  </main>
+</body>
+</html>
