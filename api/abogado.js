@@ -2,12 +2,170 @@ const { createHash, createHmac, timingSafeEqual, randomBytes } = require('node:c
 const path = '/abogado';
 const cookie = '__Host-preludio_legal';
 const ttl = 3600;
-const css = ':root{color-scheme:light;font:16px/1.5 "Segoe UI",Arial,sans-serif;background:#f4f0e8;color:#10253c}*{box-sizing:border-box}body{margin:0}.layout{display:grid;grid-template-columns:39% 1fr;max-width:1154px;width:calc(100% - 48px);min-height:620px;margin:40px auto;border:1px solid #ded5c5;border-radius:22px;overflow:hidden;background:#fffdfa;box-shadow:0 18px 60px #18263a14}.brand{display:grid;place-content:center;justify-items:center;gap:25px;padding:36px 20px;text-align:center;color:#fbfaf6;border-right:1px solid #a68751;background:radial-gradient(ellipse at 54% 35%,#1b3550,#0c1c2d 73%)}.seal{width:176px;aspect-ratio:1;border-radius:50%;background:url(/assets/referencia.png) 12.295% 44.80% / 678.832% auto no-repeat;box-shadow:0 0 0 5px #caaa6d27,0 12px 25px #0712208c}.brand strong{display:block;font:700 39px/1.2 Georgia,serif}.brand small{color:#e2c58c;letter-spacing:.07em;text-transform:uppercase}.content{padding:54px 9.5%;min-width:0}.eyebrow{color:#795720;font-weight:700;letter-spacing:.12em;text-transform:uppercase;margin:0 0 8px}h1{font:500 clamp(2rem,4.3vw,3.5rem)/1.08 Georgia,serif;letter-spacing:-.045em;margin:0}.intro{color:#526171;margin:14px 0 28px}.field{margin:0 0 16px}label{display:block;font-weight:650;margin-bottom:6px}input{font:inherit;display:block;width:100%;padding:11px 13px;border:1px solid #d8d4cb;border-radius:8px;background:#fff;color:#10253c;min-height:51px}.pw{position:relative}.pw input{padding-right:90px}button{font:inherit;cursor:pointer}.reveal{position:absolute;right:6px;top:5px;bottom:5px;padding:0 9px;border:0;border-radius:6px;background:#f8f3e8;color:#795720;font-size:.85rem;font-weight:650}.submit{width:100%;min-height:50px;margin-top:3px;padding:10px 16px;border:0;border-radius:8px;background:#10253c;color:white;font-weight:700}.submit:hover{background:#233f5c}.submit:disabled{opacity:.55;cursor:not-allowed}.alternate{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;border-top:1px solid #e5ddcf;padding-top:17px;margin-top:22px;color:#526171}.alternate details[open]{width:100%}.alternate summary{color:#795720;font-weight:650;cursor:pointer;text-decoration:underline;text-underline-offset:3px}.notice{color:#8c2d27}.private{border:1px solid #d8d4cb;padding:15px;border-radius:8px;color:#526171;background:#f8f4ec}:focus-visible{outline:2px solid #795720;outline-offset:3px}@media(max-width:660px){.layout{grid-template-columns:1fr;margin:14px auto;width:calc(100% - 28px);min-height:0}.brand{grid-auto-flow:column;align-items:center;gap:12px;padding:17px;border:0;border-bottom:1px solid #a68751;text-align:left}.seal{width:70px}.brand strong{font-size:25px}.brand small{font-size:10px}.content{padding:28px 22px 34px}}';
-const script = "const field=document.getElementById('password'), toggle=document.getElementById('reveal'); if(field&&toggle){toggle.hidden=false;toggle.addEventListener('click',()=>{const show=field.type==='password';field.type=show?'text':'password';toggle.textContent=show?'Ocultar':'Mostrar';toggle.setAttribute('aria-pressed',String(show));});}";
-const shell = (nonce, view) => '<!doctype html><html lang="es-CO"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Acceso de abogados | Preludio Legal</title><style nonce="'+nonce+'">'+css+'</style><script nonce="'+nonce+'" type="module">'+script+'</script><main class="layout"><header class="brand"><div class="seal" role="img" aria-label="Logotipo de Soluciones Jurídicas, Contables y Tributarias"></div><div><strong>Soluciones</strong><small>Jurídicas · Contables · Tributarias</small></div></header><section class="content" aria-labelledby="titulo"><p class="eyebrow">Preludio Legal</p>'+view+'</section></main></html>';
-const login = (notice, disabled) => '<h1 id="titulo">Acceso de abogados</h1><p class="intro">Inicie sesión para revisar los borradores de respuesta a derechos de petición.</p><form action="/abogado" method="post"><div class="field"><label for="username">Usuario</label><input id="username" name="usuario" autocomplete="username" placeholder="Ingrese su usuario" maxlength="100" required></div><div class="field"><label for="password">Contraseña</label><div class="pw"><input id="password" name="contrasena" type="password" autocomplete="current-password" placeholder="Ingrese su contraseña" maxlength="256" required><button type="button" class="reveal" id="reveal" aria-controls="password" aria-pressed="false" hidden>Mostrar</button></div></div><button class="submit" type="submit"'+(disabled?' disabled':'')+'>Iniciar sesión</button>'+(notice?'<p class="notice" role="alert">'+notice+'</p>':'')+'</form><div class="alternate"><span>¿Es su primer ingreso?</span><details><summary>Solicitar acceso</summary><p>Contacte al administrador del bufete para solicitar acceso.</p></details></div>';
-const signedIn = '<h1 id="titulo">Portal de abogados</h1><p class="intro">Sesión iniciada.</p><p class="private">La revisión de expedientes y borradores se habilitará en la siguiente etapa. Aquí aún no se muestran documentos ni se modifica su estado.</p><form action="/abogado" method="post"><button class="submit" name="accion" value="salir">Cerrar sesión</button></form>';
-const unavailable = 'El ingreso aún no está habilitado. Solicite al administrador del bufete que configure el acceso.';
+const css = `
+:root{color-scheme:light;font:16px/1.5 "Segoe UI",Arial,sans-serif;--navy:#10253c;--paper:#fffdfa;--gold:#c6a464;--line:#d8cebc;--text:#516277;--soft:#f5efe3}
+*{box-sizing:border-box}
+body{margin:0;color:var(--navy);background:#f3efe7}
+[hidden]{display:none!important}
+a{color:inherit}
+button,input{font:inherit}
+:focus-visible{outline:2px solid #8b5b19;outline-offset:3px}
+.wrap{width:min(1140px,calc(100% - 64px));margin:0 auto}
+.masthead{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:24px 0 19px}
+.wordmark,.back,.secure,.badge{display:inline-flex;gap:9px;align-items:center}
+.wordmark{font-weight:750;letter-spacing:.045em}
+.wordmark svg{color:#8b632a}
+.back{border-radius:7px;text-decoration:none;color:#435870;min-height:44px;padding:7px 10px;font-size:.9rem;font-weight:650}
+.back:hover{color:var(--navy);background:#eae1d3}
+.layout{display:grid;grid-template-columns:minmax(0,.88fr) minmax(0,1.12fr);min-height:570px;background:var(--paper);border:1px solid var(--line);border-radius:16px;overflow:hidden;box-shadow:0 24px 60px #10253c16}
+.brand{position:relative;isolation:isolate;display:flex;flex-direction:column;justify-content:space-between;gap:36px;overflow:hidden;background:linear-gradient(145deg,#1b3852,#0d2137 62%);color:#fffdfa;padding:38px clamp(30px,4.2vw,59px)}
+.brand:before,.brand:after{content:"";position:absolute;z-index:-1;pointer-events:none}
+.brand:before{width:320px;height:320px;border:1px solid #d8bb803d;border-radius:50%;right:-145px;bottom:-105px;box-shadow:0 0 0 22px #d8bb8014,0 0 0 43px #d8bb8010,0 0 0 67px #d8bb800c}
+.brand:after{height:100%;width:2px;right:0;top:0;background:linear-gradient(transparent,#c6a464,transparent)}
+.brandtop{display:flex;align-items:center;gap:16px}
+.seal{width:70px;height:70px;flex:none;border:1px solid #c6a4649d;border-radius:50%;background:url(/assets/referencia.png) 12.295% 44.8% / 678.832% auto no-repeat;box-shadow:0 0 0 4px #c6a46424}
+.brandtop strong{display:block;font:700 24px/1.1 Georgia,serif}
+.brandtop small{display:block;color:#e1ca9a;font-size:.66rem;letter-spacing:.08em;text-transform:uppercase;margin-top:5px}
+.brandbody .kicker{display:flex;gap:11px;align-items:center;color:#e7ce99;font-size:.74rem;letter-spacing:.12em;text-transform:uppercase;font-weight:700;margin:0 0 14px}
+.kicker:before{content:"";width:22px;height:1px;background:var(--gold)}
+.brandtitle{margin:0;font:500 clamp(2.5rem,4.4vw,4.4rem)/.99 Georgia,serif;letter-spacing:-.04em}
+.brandbody p:last-child{max-width:30ch;color:#d8e1ec;margin:19px 0 0;font-size:.94rem;line-height:1.55}
+.brandfoot{margin:0;color:#d8e1ec;border-top:1px solid #d8bb8050;padding-top:17px;font-size:.77rem;letter-spacing:.07em;text-transform:uppercase}
+.content{min-width:0;align-self:center;padding:42px clamp(27px,5vw,68px)}
+.badge{background:#f4ead5;color:#75531e;border:1px solid #e5d4aa;border-radius:4px;padding:5px 9px;font-weight:750;font-size:.68rem;letter-spacing:.09em;text-transform:uppercase}
+h1{font:500 clamp(2.25rem,4.15vw,3.85rem)/1.02 Georgia,serif;letter-spacing:-.045em;margin:13px 0 0}
+.intro{color:var(--text);margin:12px 0 23px;max-width:44ch}
+form{margin:0}
+.field{margin:0 0 15px}
+label{display:block;font-weight:700;font-size:.89rem;margin:0 0 6px}
+.input-shell{position:relative}
+.input-icon{pointer-events:none;position:absolute;left:13px;top:50%;transform:translateY(-50%);color:#64758b}
+input{display:block;width:100%;min-height:50px;border:1px solid #c8c2b8;border-radius:7px;padding:10px 14px 10px 42px;background:#fff;color:var(--navy)}
+input::placeholder{color:#64758b;opacity:1}
+input:focus{border-color:#98713a}
+.password input{padding-right:103px}
+.reveal{position:absolute;right:4px;top:3px;bottom:3px;display:inline-flex;gap:5px;align-items:center;justify-content:center;min-width:83px;border:0;border-radius:4px;padding:0 7px;background:#f5efe3;color:#6a4a18;font-size:.78rem;font-weight:750;cursor:pointer}
+.reveal:hover{background:#eee1c8}
+.caps{margin:6px 0 0;color:#795720;font-size:.78rem}
+.submit{width:100%;display:flex;align-items:center;justify-content:center;gap:12px;min-height:52px;padding:10px 16px;background:var(--navy);color:white;border:1px solid var(--navy);border-radius:7px;font-weight:700;cursor:pointer}
+.submit:not(:disabled):hover{background:#274964;border-color:#274964}
+.submit:not(:disabled):active{transform:translateY(1px)}
+.submit:disabled{color:#f1f4f6;background:#526579;border-color:#526579;cursor:not-allowed}
+.notice,.private{display:flex;gap:10px;align-items:flex-start;padding:11px 13px;margin:0 0 16px;border:1px solid #e7bdb3;border-radius:7px;color:#852f29;background:#fff3ef;font-size:.89rem}
+.notice.setup,.private{color:#654a20;background:#faf2df;border-color:#e4d3aa}
+.notice svg,.private svg{flex:none;margin-top:2px}
+.support{border-top:1px solid #e8dfd0;margin-top:23px;padding-top:12px;color:var(--text);font-size:.88rem}
+.support summary{display:flex;align-items:center;justify-content:space-between;gap:9px;min-height:44px;list-style:none;color:#415569;font-weight:700;cursor:pointer;border-radius:4px}
+.support summary::-webkit-details-marker{display:none}
+.support summary:hover{color:#795720}
+.support summary svg{transition:transform .16s ease}
+.support[open] summary svg{transform:rotate(180deg)}
+.support p{margin:1px 0 0;line-height:1.55}
+.foot{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:18px 0 24px;color:#536477;font-size:.8rem}
+.secure{gap:6px}
+@media(max-width:780px){
+.wrap{width:calc(100% - 32px)}
+.masthead{padding:10px 0 9px}.back{font-size:.82rem;padding-inline:4px}
+.layout{grid-template-columns:1fr;min-height:0}
+.brand{padding:19px 22px;min-height:0}
+.brand:after{height:1px;width:100%;top:auto;bottom:0;background:linear-gradient(90deg,transparent,#c6a464,transparent)}
+.brandbody,.brandfoot{display:none}
+.brandtop .seal{width:53px;height:53px}
+.brandtop strong{font-size:21px}
+.content{padding:25px clamp(20px,6vw,42px) 29px}
+.foot{padding-top:13px}
+}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important}}
+`;
+
+const paths = {
+  arrow: '<path d="M4 12h15m-6-6 6 6-6 6"/>',
+  back: '<path d="M20 12H5m6-6-6 6 6 6"/>',
+  chevron: '<path d="m6 9 6 6 6-6"/>',
+  user: '<circle cx="12" cy="8" r="3.5"/><path d="M5 20v-2a4 4 0 0 1 4-4h6a4 4 0 0 1 4 4v2"/>',
+  lock: '<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 1 1 8 0v3m-4 5v2"/>',
+  eye: '<path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.5"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8v.01"/>',
+  book: '<path d="M6 20a2 2 0 0 1 0-4h13M6 20h13V4H6a2 2 0 0 0-2 2v12m4-9h7m-7 3h5"/>',
+};
+const icon = (name, size = 18) => '<svg aria-hidden="true" focusable="false" width="'+size+'" height="'+size+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round">'+paths[name]+'</svg>';
+
+const script = `
+const field=document.getElementById('password'), toggle=document.getElementById('reveal'), caps=document.getElementById('caps');
+if(field&&toggle){
+  toggle.hidden=field.disabled;
+  toggle.addEventListener('click',()=>{
+    const show=field.type==='password';
+    field.type=show?'text':'password';
+    toggle.querySelector('span').textContent=show?'Ocultar':'Mostrar';
+    toggle.setAttribute('aria-pressed',String(show));
+  });
+  const updateCaps=event=>{caps.hidden=!event.getModifierState('CapsLock');};
+  field.addEventListener('keydown',updateCaps);
+  field.addEventListener('keyup',updateCaps);
+  field.addEventListener('blur',()=>{caps.hidden=true;});
+  const form=field.form, submit=form.querySelector('.submit:not(:disabled)'), label=submit?.querySelector('span');
+  if(submit&&label){
+    let pending=false;
+    form.addEventListener('submit',event=>{
+      if(pending){event.preventDefault();return;}
+      pending=true;
+      form.setAttribute('aria-busy','true');
+      submit.disabled=true;
+      label.textContent='Ingresando…';
+      field.type='password';
+      toggle.querySelector('span').textContent='Mostrar';
+      toggle.setAttribute('aria-pressed','false');
+    });
+    window.addEventListener('pageshow',()=>{
+      pending=false;
+      form.removeAttribute('aria-busy');
+      submit.disabled=false;
+      label.textContent='Iniciar sesión';
+    });
+  }
+}
+`;
+
+const shell = (nonce, view) => `<!doctype html>
+<html lang="es-CO"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#10253c"><title>Acceso de abogados | Preludio Legal</title>
+<style nonce="${nonce}">${css}</style><script nonce="${nonce}" type="module">${script}</script></head>
+<body><div class="wrap">
+<header class="masthead"><span class="wordmark">${icon('book')} Preludio Legal</span><a class="back" href="/">${icon('back',16)} Volver a radicación</a></header>
+<main class="layout">
+<aside class="brand" aria-label="Identidad del bufete">
+  <div class="brandtop"><div class="seal" role="img" aria-label="Logotipo del bufete"></div><div><strong>Soluciones</strong><small>Jurídicas · Contables · Tributarias</small></div></div>
+  <div class="brandbody"><p class="kicker">Portal del bufete</p><p class="brandtitle">Revisión<br>jurídica</p><p>El espacio del equipo para revisar las respuestas a derechos de petición.</p></div>
+  <p class="brandfoot">Preludio Legal · Área de abogados</p>
+</aside>
+<section class="content" aria-labelledby="titulo">${view}</section>
+</main>
+<footer class="foot"><span>Preludio Legal · Entorno de demostración</span><span class="secure">${icon('lock',15)} Solo personal autorizado</span></footer>
+</div></body></html>`;
+
+const login = (notice, disabled) => `
+<p class="badge">${icon('lock',14)} Acceso restringido</p><h1 id="titulo">Acceso de abogados</h1>
+<p class="intro">Ingrese con las credenciales asignadas por el bufete.</p>
+${notice ? '<p id="acceso-aviso" class="notice'+(disabled?' setup':'')+'" role="'+(disabled?'status':'alert')+'">'+icon('info')+'<span>'+notice+'</span></p>' : ''}
+<form action="/abogado" method="post"${notice?' aria-describedby="acceso-aviso"':''}>
+  <div class="field"><label for="username">Usuario</label><div class="input-shell">
+    <span class="input-icon">${icon('user')}</span><input id="username" name="usuario" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="Su usuario del bufete" maxlength="100" required${disabled?' disabled':''}>
+  </div></div>
+  <div class="field"><label for="password">Contraseña</label><div class="input-shell password">
+    <span class="input-icon">${icon('lock')}</span><input id="password" name="contrasena" type="password" autocomplete="current-password" placeholder="Su contraseña" maxlength="256" aria-describedby="caps" required${disabled?' disabled':''}>
+    <button type="button" class="reveal" id="reveal" aria-controls="password" aria-pressed="false" hidden${disabled?' disabled':''}>${icon('eye',15)}<span>Mostrar</span></button>
+  </div><p id="caps" class="caps" hidden>La tecla de mayúsculas está activada.</p></div>
+  <button class="submit" type="submit"${disabled?' disabled':''}><span>Iniciar sesión</span> ${icon('arrow',17)}</button>
+</form>
+<details class="support"><summary>¿Necesita acceso o ayuda? ${icon('chevron',16)}</summary><p>Contacte al administrador del bufete para solicitar acceso o actualizar su contraseña. No comparta sus credenciales.</p></details>`;
+
+const signedIn = `
+<p class="badge">${icon('lock',14)} Sesión iniciada</p><h1 id="titulo">Portal de abogados</h1>
+<p class="intro">Ingresó al portal del bufete.</p>
+<p class="private">${icon('info')}<span>La revisión de expedientes y borradores se habilitará en la siguiente etapa. Esta pantalla aún no muestra documentos ni modifica su estado.</span></p>
+<form action="/abogado" method="post"><button class="submit" name="accion" value="salir">Cerrar sesión ${icon('arrow',17)}</button></form>`;
+
+const unavailable = 'El acceso del equipo aún no está configurado. Solicite ayuda al administrador del bufete.';
 const invalid = 'El usuario o la contraseña no coinciden. Revise sus datos e inténtelo de nuevo.';
 const now = () => Math.floor(Date.now()/1000);
 const compare = (a,b) => timingSafeEqual(createHash('sha256').update(a).digest(),createHash('sha256').update(b).digest());
