@@ -1,0 +1,16 @@
+const assert=require('node:assert/strict');
+const test=require('node:test');
+const auth=require('./api/abogado');
+const rev=require('./api/revision');
+const host='preludio-legal-formulario.vercel.app';
+const target='12345678-1234-4234-8234-123456789012';
+function request(fn,{method='GET',url='/abogado',body,origin='https://'+host,token=false}={}){
+ const headers={host,origin,'content-type':'application/x-www-form-urlencoded',...(token?{cookie:'__Host-preludio_auth=aaa.bbb.ccc'}:{})};
+ const res={headers:{},setHeader(k,v){this.headers[k]=v},end(v){this.body=v}};
+ return Promise.resolve(fn({method,headers,body,url},res)).then(()=>res);
+}
+const enable=()=>Object.assign(process.env,{VERCEL_ENV:'production',PRELUDIO_REVIEW_ENABLED:'true',PRELUDIO_PRODUCTION_AUTHORIZED:'true',PRELUDIO_REGISTRY_ENABLED:'true',SUPABASE_URL:'https://nojvfpxojqoxdwksdqiq.supabase.co',SUPABASE_PUBLISHABLE_KEY:'sb_publishable_synthetic',PRELUDIO_LOGIN_LIMIT_KEY:'f'.repeat(64)});
+test('producción desactivada por defecto y diseño intacto al activar',async()=>{enable();delete process.env.PRELUDIO_PRODUCTION_AUTHORIZED;assert.equal((await request(auth)).statusCode,503);assert.equal((await request(rev)).statusCode,404);enable();const x=await request(auth);assert.equal(x.statusCode,200);assert.match(x.body,/styles\.css/);assert.match(x.body,/name="correo"/);});
+test('autenticación usa el contador exclusivo de producción y conserva la sesión en el dominio',async()=>{enable();let routes=[];global.fetch=async(u)=>{routes.push(u);if(u.includes('_attempt_production'))return {status:200,json:async()=>({allowed:true,remaining:4,retry_after:900,ok:true})};if(u.includes('grant_type'))return{status:200,json:async()=>({access_token:'aaa.bbb.ccc',expires_in:3600})};if(u.endsWith('/user'))return{status:200,json:async()=>({id:target})};return{status:200,json:async()=>[{role:'abogado',active:true}]};};const req={method:'POST',body:'correo=demo%40example.test&contrasena=ficticia'};assert.equal((await request(auth,{...req,origin:'https://otracosa.example'})).statusCode,403);assert.equal(routes.length,0);const x=await request(auth,req);assert.equal(x.statusCode,303);assert.equal(x.headers.Location,'/abogado/expedientes');assert.match(x.headers['Set-Cookie'],/HttpOnly; SameSite=Strict/);assert.equal(routes.filter(u=>u.endsWith('_attempt_production')).length,2);});
+test('expedientes requieren sesión y supervisión requiere el permiso de Supabase',async()=>{enable();const options={url:'/api/revision?r=supervision'};const x=await request(rev,options);assert.equal(x.statusCode,303);assert.equal(x.headers.Location,'/abogado');global.fetch=async(u)=>({ok:true,json:async()=>u.endsWith('/user')?{id:target}:{error:'forbidden'}});assert.equal((await request(rev,{...options,token:true})).statusCode,403);});
+test('sin transporte configurado, no registra una decisión en producción',async()=>{enable();delete process.env.PRELUDIO_REVIEW_DELIVERY_KEY;delete process.env.PRELUDIO_N8N_REVIEW_KEY;let contacted=[];global.fetch=async(u)=>{contacted.push(u);return {ok:true,json:async()=>({id:target})};};const x=await request(rev,{method:'POST',url:'/api/revision?r=decision&id='+target,token:true});assert.equal(x.statusCode,503);assert.deepEqual(contacted,['https://nojvfpxojqoxdwksdqiq.supabase.co/auth/v1/user']);});
