@@ -1,36 +1,114 @@
 'use strict';
 
-const fields = document.querySelector('#intake');
-const primary = document.querySelector('#petition');
-const annexes = document.querySelector('#attachments');
-const lawyer = document.querySelector('#lawyer');
-const submit = document.querySelector('#submit');
-const status = document.querySelector('#status');
+const $ = selector => document.querySelector(selector);
+const fields = $('#intake');
+const primary = $('#petition');
+const annexes = $('#attachments');
+const lawyer = $('#lawyer');
+const notes = $('#notes');
+const submit = $('#submit');
+const status = $('#status');
+const access = $('#demo-access');
+const accessGroup = $('#demo-access-group');
 const params = new URLSearchParams(location.search);
 const productionHost = 'preludio-legal-formulario.vercel.app';
-const host = location.hostname;
+const host = location.hostname || '';
 const preview = host !== productionHost && host.endsWith('.vercel.app') && params.get('modo') === 'n8n-test';
 const mode = host === productionHost ? (params.get('modo') === 'n8n-test' ? 'test' : 'demo') : preview ? 'test' : 'local';
 const intakePath = 'https://demopreludio.app.n8n.cloud/' + (mode === 'test' ? 'webhook-test/' : 'webhook/') + 'preludio-legal-vercel';
-const access = document.querySelector('#demo-access');
-const accessGroup = document.querySelector('#demo-access-group');
-const notes = document.querySelector('#notes');
 const MB = 1_000_000;
+const FILE_LIMIT = 10 * MB;
+const TOTAL_LIMIT = 15 * MB;
+const decimal = new Intl.NumberFormat('es-CO', { maximumFractionDigits: 1 });
+const clock = new Intl.DateTimeFormat('es-CO', { hour: 'numeric', minute: '2-digit' });
+const dateTime = new Intl.DateTimeFormat('es-CO', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
 
-function show(message, error = false) {
+const formatSize = bytes => bytes < MB ? Math.max(1, Math.round(bytes / 1000)) + ' KB' : decimal.format(bytes / MB) + ' MB';
+const totalSize = () => [...primary.files, ...annexes.files].reduce((sum, file) => sum + file.size, 0);
+
+function show(message, tone = '') {
   status.textContent = message;
-  status.classList.toggle('error', error);
+  status.className = 'status' + (tone ? ' ' + tone : '');
   status.hidden = false;
 }
 
-function describeFiles(input) {
-  const files = [...input.files];
-  document.querySelector('#' + input.id + '-name').textContent =
-    files.length ? files.map(file => file.name).join(', ') : 'Ningún archivo seleccionado';
+function setText(selector, text, empty = false) {
+  const node = $(selector);
+  node.textContent = text;
+  node.classList.toggle('is-empty', empty);
 }
 
-for (const input of [primary, annexes]) {
-  input.addEventListener('change', () => describeFiles(input));
+function fileRow(file) {
+  const row = document.createElement('li');
+  const tag = document.createElement('span');
+  const name = document.createElement('span');
+  const size = document.createElement('span');
+  tag.className = 'file-tag';
+  tag.textContent = 'PDF';
+  tag.setAttribute('aria-hidden', 'true');
+  name.className = 'name';
+  name.textContent = file.name;
+  size.className = 'size' + (file.size > FILE_LIMIT ? ' is-over' : '');
+  size.textContent = formatSize(file.size);
+  row.append(tag, name, size);
+  return row;
+}
+
+// Campos visibles: zonas de archivo, medidor y contador.
+function renderFields() {
+  const [file] = primary.files;
+  const drop = $('#petition-drop');
+  drop.classList.toggle('is-filled', Boolean(file));
+  $('#petition-name .drop-title').textContent = file ? file.name : 'Seleccione el PDF de la petición';
+  const sub = $('#petition-name .drop-sub');
+  sub.textContent = file ? formatSize(file.size) : 'o arrástrelo a este recuadro';
+  sub.classList.toggle('is-over', Boolean(file && file.size > FILE_LIMIT));
+  $('#attachments-list').replaceChildren(...[...annexes.files].map(fileRow));
+  $('#attachments-name').textContent = annexes.files.length ? 'Cambiar anexos' : 'Agregar anexos';
+  const size = totalSize();
+  $('#size-text').textContent = (size ? formatSize(size) : '0 MB') + ' de 15 MB';
+  $('#meter-fill').style.width = Math.min(100, size / TOTAL_LIMIT * 100) + '%';
+  $('#meter').classList.toggle('is-over', size > TOTAL_LIMIT);
+  $('#notes-count').textContent = notes.value.length + ' / 2000';
+}
+
+// Comprobante: refleja lo que se va a enviar.
+function renderSummary() {
+  const [file] = primary.files;
+  const count = annexes.files.length;
+  setText('#sum-petition', file ? file.name : 'Sin archivo', !file);
+  setText('#sum-annexes', count ? count + (count === 1 ? ' archivo' : ' archivos') : 'Ninguno', !count);
+  setText('#sum-size', $('#size-text').textContent);
+  setText('#sum-lawyer', lawyer.value.trim() || 'Sin asignar', !lawyer.value.trim());
+}
+
+function stamp(received) {
+  $('#stamp').classList.toggle('is-received', Boolean(received));
+  $('#stamp-title').textContent = received ? 'Recibido' : 'Sin enviar';
+  $('#stamp-time').textContent = received ? clock.format(received) : '';
+  setText('#sum-received', received ? dateTime.format(received) : 'Al enviar');
+}
+
+function markInvalid(input, invalid) {
+  (input === primary ? $('#petition-drop') : input === annexes ? $('#attachments-box') : input).classList.toggle('is-invalid', invalid);
+  if (invalid) input.setAttribute('aria-invalid', 'true'); else input.removeAttribute('aria-invalid');
+}
+
+function refresh() {
+  status.hidden = true;
+  for (const input of [primary, annexes, lawyer, access]) markInvalid(input, false);
+  renderFields();
+  renderSummary();
+  stamp(null);
+}
+
+fields.addEventListener('input', refresh);
+fields.addEventListener('change', refresh);
+for (const zone of ['#petition-drop', '.annex-add']) {
+  const node = $(zone);
+  if (!node) continue;
+  node.addEventListener('dragenter', () => node.classList.add('is-dragging'));
+  for (const type of ['dragleave', 'drop']) node.addEventListener(type, () => node.classList.remove('is-dragging'));
 }
 
 async function validate(input) {
@@ -39,41 +117,42 @@ async function validate(input) {
     if (!/\.pdf$/i.test(file.name) || (file.type && !['application/pdf', 'application/octet-stream'].includes(file.type))) {
       return 'Solo se aceptan archivos PDF: ' + file.name;
     }
-    if (file.size > 10 * MB) return 'El archivo supera los 10 MB: ' + file.name;
+    if (file.size > FILE_LIMIT) return 'El archivo supera los 10 MB: ' + file.name;
     if (file.size < 5 || await file.slice(0, 5).text() !== '%PDF-') return 'El archivo no tiene una firma PDF válida: ' + file.name;
   }
   return '';
 }
 
+function fail(message, input) {
+  show(message, 'error');
+  if (input) markInvalid(input, true);
+  (input && input !== primary && input !== annexes ? input : status).focus();
+}
+
+function busy(on) {
+  submit.disabled = on;
+  submit.setAttribute('aria-busy', String(on));
+  submit.textContent = on ? 'Enviando…' : 'Radicar petición';
+}
+
 fields.addEventListener('submit', async event => {
   event.preventDefault();
   if (submit.disabled) return;
-  submit.disabled = true;
+  busy(true);
   try {
-    if (!lawyer.value.trim()) {
-      show('Escriba el nombre de quien proyecta la respuesta.', true);
-      lawyer.focus();
-      return;
+    if (!primary.files.length) return fail('Seleccione el PDF de la petición.', primary);
+    if (!lawyer.value.trim()) return fail('Escriba el nombre de quien proyecta la respuesta.', lawyer);
+    for (const input of [primary, annexes]) {
+      const err = await validate(input);
+      if (err) return fail(err, input);
     }
-    const err = await validate(primary) || await validate(annexes);
-    if (err) { show(err, true); status.focus(); return; }
-    const size = [...primary.files, ...annexes.files].reduce((sum, file) => sum + file.size, 0);
-    if (size > 15 * MB) {
-      show('La petición y los anexos juntos superan los 15 MB.', true);
-      status.focus();
-      return;
-    }
+    if (totalSize() > TOTAL_LIMIT) return fail('La petición y los anexos juntos superan los 15 MB.', annexes.files.length ? annexes : primary);
     if (mode === 'local') {
       show('Validación local correcta. Esta vista previa no envió datos a n8n ni asignó un radicado.');
-      status.focus();
-      return;
+      return status.focus();
     }
     const token = access.value.trim();
-    if (!token) {
-      show('Ingrese el código privado de acceso a la demo.', true);
-      access.focus();
-      return;
-    }
+    if (!token) return fail('Ingrese el código privado de acceso a la demo.', access);
     const payload = new FormData();
     payload.append('pdf_peticion', primary.files[0]);
     for (const file of annexes.files) payload.append('anexos', file);
@@ -85,35 +164,31 @@ fields.addEventListener('submit', async event => {
       body: payload, credentials: 'omit', cache: 'no-store',
       redirect: 'error', signal: AbortSignal.timeout(25_000),
     });
-    if (response.status === 401 || response.status === 403) {
-      show('El código de acceso no es válido.', true);
-      access.focus();
-      return;
-    }
-    if (!response.ok) {
-      show('No se recibió un acuse. Revise el estado en n8n antes de repetir el envío.', true);
-      status.focus();
-      return;
-    }
+    if (response.status === 401 || response.status === 403) return fail('El código de acceso no es válido.', access);
+    if (!response.ok) return fail('No se recibió un acuse. Revise el estado en n8n antes de repetir el envío.');
     const receipt = await response.json();
     if (receipt?.received !== true || receipt?.mode !== 'demo') throw new Error('Acuse inesperado');
+    // El comprobante conserva lo enviado hasta el próximo cambio; los campos quedan listos para otra petición.
     fields.reset();
-    describeFiles(primary);
-    describeFiles(annexes);
-    show('Recibimos los archivos de prueba. Este acuse no es un radicado ni confirma el análisis.');
+    renderFields();
+    stamp(new Date());
+    show('Recibimos los archivos de prueba. Este acuse no es un radicado ni confirma el análisis.', 'ok');
     status.focus();
   } catch {
-    show('No se pudo comprobar la recepción. Revise el estado en n8n antes de repetir el envío.', true);
-    status.focus();
+    fail('No se pudo comprobar la recepción. Revise el estado en n8n antes de repetir el envío.');
   } finally {
-    submit.disabled = false;
+    busy(false);
   }
 });
-window.addEventListener('pageshow', () => { submit.disabled = false; });
-submit.disabled = false;
+
+window.addEventListener('pageshow', () => busy(false));
+busy(false);
 accessGroup.hidden = mode === 'local';
 access.disabled = mode === 'local';
 access.required = mode !== 'local';
+const modeLabel = { local: 'Vista local', demo: 'Demo', test: 'Prueba de integración' }[mode];
+for (const chip of document.querySelectorAll('[data-mode-label]')) chip.textContent = modeLabel;
 if (mode === 'test') {
-  show('Prueba de integración: use solo documentos ficticios. La escucha de prueba debe estar abierta.');
+  $('#band').innerHTML = '<strong>Prueba de integración.</strong> Use solo documentos ficticios. La escucha de prueba de n8n debe estar abierta.';
 }
+renderFields();

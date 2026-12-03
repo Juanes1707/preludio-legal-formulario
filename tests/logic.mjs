@@ -10,55 +10,74 @@ assert.match(html, /name="field-1"[^>]+multiple/);
 assert.match(html, /name="field-2"[^>]+required/);
 assert.match(html, /name="field-3"/);
 assert.match(html, /name="field-4" type="hidden" value=""/);
+// Cada selector que usa el controlador existe en el HTML.
+for (const id of new Set([...js.matchAll(/\$\('#([\w-]+)/g)].map(m => m[1]))) assert.match(html, new RegExp('id="' + id + '"'), '#' + id);
 
-function boot(search='') {
-  class HTMLFormElement {
-    constructor(){this.handlers={};}
-    addEventListener(k,h){this.handlers[k]=h;}
-    submit(){this.sent={url:this.action, withAnnexes:!annexes.disabled};}
-  }
-  const f = new HTMLFormElement();
-  function el(id){return {id, files:[], addEventListener(){}, focus(){}, classList:{toggle(){}}};}
-  const primary=el('petition'), annexes=el('attachments'), lawyer=el('lawyer'), status=el('status'), submit=el('submit');
-  lawyer.value='Abogada ficticia';
-  const map={'#intake':f,'#petition':primary,'#attachments':annexes,'#lawyer':lawyer,'#status':status,'#submit':submit};
-  vm.runInNewContext(js, {document:{querySelector: k=>map[k]}, location:{search}, URLSearchParams, HTMLFormElement, window:{addEventListener(){}}});
-  return {f,primary,annexes,lawyer,status,submit,send:()=>f.handlers.submit({preventDefault(){}})};
+function el(id) {
+  return {id, files:[], value:'', textContent:'', hidden:false, disabled:false, style:{}, handlers:{},
+    classList:{toggle(){}, add(){}, remove(){}}, setAttribute(){}, removeAttribute(){}, replaceChildren(){}, append(){},
+    addEventListener(k,h){this.handlers[k]=h;}, focus(){}, reset(){}};
+}
+function boot({hostname='localhost', search='', reply={status:200, body:{received:true, mode:'demo'}}}={}) {
+  const nodes = {};
+  const get = k => nodes[k] ??= el(k.replace(/^#/, ''));
+  const calls = [];
+  const fetch = async (url, init) => { calls.push({url, init}); return {status:reply.status, ok:reply.status < 300, json:async () => reply.body}; };
+  vm.runInNewContext(js, {document:{querySelector:get, querySelectorAll:() => [], createElement:() => el('row')},
+    location:{hostname, search}, URLSearchParams, Intl, FormData, AbortSignal, fetch, window:{addEventListener(){}}});
+  const app = {status:get('#status'), primary:get('#petition'), annexes:get('#attachments'), lawyer:get('#lawyer'), access:get('#demo-access'), submit:get('#submit'), calls,
+    send: () => get('#intake').handlers.submit({preventDefault(){}})};
+  app.lawyer.value = 'Abogada ficticia';
+  return app;
 }
 function file(name='prueba.pdf', text='%PDF-', size=100, type='application/pdf') {
   return {name,type,size,slice(){return {async text(){return text;}};}};
 }
-let app=boot();
-app.primary.files=[file()];
+
+let app = boot();
 await app.send();
-assert.match(app.status.textContent,/no envió datos/);
-assert.equal(app.f.sent,undefined);
-app.lawyer.value='  ';
+assert.match(app.status.textContent, /Seleccione el PDF/);
+app.primary.files = [file()];
 await app.send();
-assert.match(app.status.textContent,/nombre/);
-app.lawyer.value='Abogada ficticia';
-for(const [files,message] of [
+assert.match(app.status.textContent, /no envió datos/);
+app.lawyer.value = '  ';
+await app.send();
+assert.match(app.status.textContent, /nombre/);
+app.lawyer.value = 'Abogada ficticia';
+for (const [files, message] of [
   [[file('prueba.doc')], /Solo se aceptan/],
   [[file('mal.pdf','error')], /firma PDF/],
   [[file('grande.pdf','%PDF-',10_000_001)], /10 MB/],
-]){
-  app.primary.files=files;
+]) {
+  app.primary.files = files;
   await app.send();
-  assert.match(app.status.textContent,message);
-  assert.equal(app.submit.disabled,false);
+  assert.match(app.status.textContent, message);
+  assert.equal(app.submit.disabled, false);
 }
-app.primary.files=[file('prueba.pdf','%PDF-',8_000_000)];
-app.annexes.files=[file('anexo.pdf','%PDF-',7_000_001)];
+app.primary.files = [file('prueba.pdf','%PDF-',8_000_000)];
+app.annexes.files = [file('anexo.pdf','%PDF-',7_000_001)];
 await app.send();
-assert.match(app.status.textContent,/15 MB/);
-assert.equal(app.f.sent,undefined);
-app=boot('?modo=n8n-test');
-app.primary.files=[file()];
+assert.match(app.status.textContent, /15 MB/);
+assert.equal(app.calls.length, 0);
+
+const prod = 'preludio-legal-formulario.vercel.app';
+app = boot({hostname:prod});
+app.primary.files = [file()];
 await app.send();
-assert.deepEqual(app.f.sent,{url:'https://demopreludio.app.n8n.cloud/form-test/preludio-legal-radicar',withAnnexes:false});
-app=boot('?modo=n8n-test');
-app.primary.files=[file()];
-app.annexes.files=[file('anexo.pdf'), file('anexo2.pdf')];
+assert.match(app.status.textContent, /código privado/);
+app.access.value = 'secreto';
+app.annexes.files = [file('anexo1.pdf'), file('anexo2.pdf')];
 await app.send();
-assert.equal(app.f.sent.withAnnexes,true);
-console.log('OK: contrato HTML y 8 comprobaciones del controlador; el envío se interceptó en memoria, sin llamar a n8n.');
+const [{url, init}] = app.calls;
+assert.equal(url, 'https://demopreludio.app.n8n.cloud/webhook/preludio-legal-vercel');
+assert.equal(init.headers.Authorization, 'Bearer secreto');
+assert.equal(init.body.getAll('anexos').length, 2);
+assert.equal(init.body.get('abogado'), 'Abogada ficticia');
+assert.match(app.status.textContent, /Recibimos/);
+app = boot({hostname:prod, search:'?modo=n8n-test', reply:{status:401}});
+app.primary.files = [file()];
+app.access.value = 'malo';
+await app.send();
+assert.match(app.calls[0].url, /webhook-test\//);
+assert.match(app.status.textContent, /no es válido/);
+console.log('OK: contrato HTML, selectores y 11 comprobaciones del controlador; fetch simulado en memoria, sin llamar a n8n.');

@@ -1,6 +1,6 @@
 # Preludio Legal · Formulario de radicación
 
-Proyecto estático sin dependencias en producción: `index.html`, `styles.css`, un script pequeño para archivos y validación, y el recurso gráfico de la referencia. No se guarda nada en el navegador. En la vista normal no se transmite información.
+Proyecto estático sin dependencias en producción: `index.html`, `styles.css` (compartido con `/abogado`), un script pequeño para archivos y validación, la identidad de Soluciones en `assets/brand/` (ver su README) y dos fuentes autoalojadas (Public Sans y Source Serif 4, licencia SIL OFL 1.1) en `assets/`. El diseño de referencia vive en el lienzo de Claude Design del rediseño. No se guarda nada en el navegador. En la vista normal no se transmite información.
 
 ## Abrir localmente
 
@@ -26,4 +26,4 @@ Referencias: [n8n Form Trigger](https://docs.n8n.io/integrations/builtin/core-no
 
 ## Pruebas
 
-`node --check formulario.js` verifica la sintaxis y `node tests/logic.mjs` comprueba el contrato HTML y el controlador sin acceso a n8n. `python tests/smoke.py` requiere Python con Playwright y ReportLab y un Chromium disponible (variable `CHROMIUM`). El test intercepta la solicitud a n8n: comprueba el envío multipart sin crear expedientes ni invocar IA.
+`node --check formulario.js` verifica la sintaxis y `node tests/logic.mjs` comprueba el contrato HTML y el controlador sin acceso a n8n. `python tests/smoke.py` requiere Python con Playwright y un Chromium disponible (variable `CHROMIUM`). Aplica la CSP de `vercel.json`, simula el host de producción e intercepta el webhook de n8n: comprueba el envío multipart con código de acceso sin crear expedientes ni invocar IA.
