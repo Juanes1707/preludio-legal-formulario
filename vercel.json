@@ -39,6 +39,10 @@
       "destination": "/api/revision?r=queue"
     },
     {
+      "source": "/abogado/expedientes/supervision",
+      "destination": "/api/revision?r=supervision"
+    },
+    {
       "source": "/abogado/expedientes/:id",
       "destination": "/api/revision?r=case&id=:id"
     },
