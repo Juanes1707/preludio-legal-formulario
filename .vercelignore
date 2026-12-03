@@ -1,0 +1,6 @@
+tests/
+*.sql
+**/*.sql
+*.test.cjs
+**/*.test.cjs
+ACTIVAR-PORTAL-PRODUCCION.md
