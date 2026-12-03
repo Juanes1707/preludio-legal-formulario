@@ -1,4 +1,245 @@
 'use strict';
+const {renderSupervision}=(()=>{ const module={exports:{}};
+'use strict';
+
+const base = '/abogado/expedientes/supervision';
+const states = Object.freeze({
+  pendiente_proyeccion:'Pendiente de proyección', pendiente_firma:'Pendiente de firma',
+  pendiente:'Pendiente', registrado:'Registrado', en_proceso:'En proceso', en_proyeccion:'En proyección', en_firma:'En firma',
+  decision_en_validacion:'Decisión en validación', version_sustituida:'Versión sustituida',
+  aviso_prorroga_validado:'Aviso de prórroga validado', cierre_validado:'Cierre validado',
+  pendiente_revision:'Pendiente de revisión', en_revision:'En revisión',
+  aprobado:'Aprobado', aprobada:'Aprobada', devuelto:'Devuelto', devuelta:'Devuelta',
+  prorroga_registrada:'Prórroga registrada', prorrogado:'Prorrogado',
+  enviado:'Enviado', entregado:'Entregado', cerrado:'Cerrado',
+  preparando:'En preparación', ready:'Listo', pending:'Pendiente',
+  submitted:'Presentado', approved:'Aprobado', returned:'Devuelto', open:'Abierto',
+});
+const categoryLabels = Object.freeze({ general:'Interés general', particular:'Interés particular',
+  documentos:'Documentos', informacion:'Información', consulta:'Consulta', peticion:'Derecho de petición',
+  incompleta:'Incompleta', otra:'Otra' });
+const stageLabels = Object.freeze({ ingreso:'Ingreso', analisis:'Análisis', proyeccion:'Proyección', firma:'Revisión y firma',
+  cierre:'Cierre', notificacion:'Notificación' });
+const decisionLabels = Object.freeze({ aprobar:'Aprobación', aprobado:'Aprobación', nueva_version:'Solicitud de nueva versión',
+  prorroga:'Registro de prórroga', remitir:'Remisión a firma', devolver:'Devolución', cerrar:'Cierre', ingreso:'Radicación',
+  expediente_creado:'Radicación', etapa_creada:'Inicio de etapa', asignar:'Asignación', reasignar:'Reasignación', analizar:'Análisis' });
+const defaultFilters = ['registrado','en_proyeccion','en_firma','decision_en_validacion','prorroga_registrada','cierre_validado'];
+const missing = 'No registrado';
+const str = value => typeof value === 'string' ? value.trim() : '';
+const safe = value => String(value ?? '').replace(/[&<>"']/g, char => (
+  {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]
+));
+const norm = value => str(value).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[ -]+/g,'_');
+const code = value => /^(?:[A-Za-z0-9_-]{1,80})$/.test(str(value)) ? str(value) : '';
+const rad = value => /^(?:[A-Za-z0-9-]{1,80})$/.test(str(value)) ? str(value).toUpperCase() : '';
+const label = (catalog,value) => {
+  const normalized = norm(value);
+  return normalized && Object.hasOwn(catalog,normalized) ? catalog[normalized] : str(value) || missing;
+};
+const state = value => label(states,value);
+const category = value => label(categoryLabels,value);
+const stage = value => label(stageLabels,value);
+function asPage(value,fallback=1){const n = Number(value);return Number.isSafeInteger(n) && n>0 ? n : fallback;}
+function count(value,fallback){const n = Number(value);return value!=null && Number.isSafeInteger(n) && n>=0 ? n : fallback;}
+function href(params={}) {
+  const out = new URLSearchParams();
+  if(rad(params.q))out.set('q',rad(params.q));
+  if(code(params.estado))out.set('estado',code(params.estado));
+  if(asPage(params.page)>1)out.set('page',String(asPage(params.page)));
+  if(rad(params.radicado))out.set('radicado',rad(params.radicado));
+  return base + (out.size ? '?' + out : '');
+}
+const dateFormatter = new Intl.DateTimeFormat('es-CO',{dateStyle:'medium',timeStyle:'short',timeZone:'America/Bogota'});
+const dayFormatter = new Intl.DateTimeFormat('es-CO',{dateStyle:'medium',timeZone:'America/Bogota'});
+function dateInfo(value) {
+  const v = str(value);
+  const d = /^\d{4}-\d{2}-\d{2}$/.test(v);
+  const timestamp = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(v);
+  if(!d && !timestamp)return {text:missing};
+  const valueDate = new Date(d?v+'T12:00:00-05:00':v);
+  const check = new Date(v.slice(0,10)+'T00:00:00Z');
+  if(!Number.isFinite(+valueDate) || !Number.isFinite(+check) || check.toISOString().slice(0,10)!==v.slice(0,10))return {text:missing};
+  return {text:(d?dayFormatter:dateFormatter).format(valueDate),v};
+}
+function time(value){const {text,v}=dateInfo(value);return v ? '<time datetime="'+safe(v)+'">'+safe(text)+'</time>' : missing;}
+function person(value) {
+  const n = str(value) || str(value?.nombre) || str(value?.name);
+  return !n || /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(n) ? '' : n;
+}
+const subject = row => category(row?.categoria ?? row?.category);
+const statusValue = row => row?.estado ?? row?.status;
+const assignedProjection = row => person(row?.assigned?.proyecta ?? row?.proyecta);
+const assignedSigner = row => person(row?.assigned?.firma ?? row?.firmaAsignada ?? row?.firma);
+const recordedProjection = row => person(row?.projectedBy ?? row?.proyectoPor);
+const assignedReviewPath = id => /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(str(id)) ? '/abogado/expedientes/' + id : '';
+const atValue = row => row?.at ?? row?.createdAt ?? row?.created_at ?? row?.occurredAt ?? row?.fecha;
+const stageValue = row => row?.stage ?? row?.etapa;
+const received = row => row?.receivedAt ?? row?.received_at ?? row?.fechaRecepcion;
+const due = row => row?.dueAt ?? row?.due_at ?? row?.vencimiento;
+const recordedSigner = row => row?.hasSigningAction===false || row?.firmaRegistrada===false ? ''
+  : person(row?.signedBy ?? row?.firmadoPor);
+const output = value => safe(str(value) || missing);
+const item = (key, value) => '<div><dt>'+safe(key)+'</dt><dd>'+value+'</dd></div>';
+const textItem = (key, value) => item(key,output(value));
+
+const css = `
+:root{color-scheme:light;font:16px/1.5 "Segoe UI",Arial,sans-serif;--ink:#10253c;--navy:#0d2034;--gold:#b4935b;--gold-ink:#725421;--paper:#fffdfa;--ivory:#f3efe7;--muted:#4e5e6d;--line:#ddd3c2}
+*{box-sizing:border-box}
+body{margin:0;background:var(--ivory);color:var(--ink)}
+button,input,select{font:inherit}
+:focus-visible{outline:2px solid #825c24;outline-offset:3px}
+.layout{display:grid;grid-template-columns:194px minmax(0,1fr);width:min(1184px,calc(100% - 54px));margin:33px auto;background:var(--paper);border:1px solid var(--line);border-radius:16px;overflow:hidden;box-shadow:0 18px 45px #10253c10}
+.brand{display:flex;flex-direction:column;align-items:center;gap:17px;padding:40px 13px;background:radial-gradient(ellipse at 45% 7%,#1d3856,var(--navy) 64%);color:#fbfaf6;border-right:1px solid var(--gold);text-align:center}
+.seal{width:105px;aspect-ratio:1;flex:none;border-radius:50%;background:var(--navy) url(/assets/referencia.png) 12.295% 44.8% / 678.832% auto no-repeat;box-shadow:0 0 0 4px #c6a46437,0 12px 30px #0814236b}
+.brand p{margin:0}.brand strong{display:block;font:700 25px/1.05 Georgia,serif}.brand span{display:block;margin-top:6px;color:#ebd3a5;font-size:.69rem}
+.content{min-width:0;padding:25px clamp(19px,4vw,44px) 35px}
+.header,.action-row{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:5px 13px}
+.context{margin:0;color:var(--gold-ink);font-size:.86rem;font-weight:700}
+.link,.button{display:inline-flex;align-items:center;justify-content:center;min-height:44px;color:var(--ink)}
+.link{padding:5px 0;text-underline-offset:4px;font-size:.89rem}
+.link:hover{color:var(--gold-ink)}
+h1{font:500 clamp(2.05rem,4.4vw,3.2rem)/1.08 Georgia,serif;letter-spacing:-.035em;margin:3px 0 0;overflow-wrap:anywhere}
+h2{font:600 1.42rem/1.23 Georgia,serif;margin:0 0 10px}
+.intro{margin:6px 0 17px;color:var(--muted);max-width:70ch}
+.mark{display:inline-flex;padding:.2rem .5rem;color:#654916;background:#f6ecd9;border:1px solid #e6d4aa;border-radius:5px;font-size:.78rem;font-weight:700}
+.notice{border-inline-start:3px solid var(--gold);padding:12px 14px;margin:17px 0;background:#f8f0df;color:#694c1e}
+.notice p{margin:4px 0 0}.error{background:#fff0eb;color:#842f25;border-color:#a55248}
+.find{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr) auto;align-items:end;gap:11px;padding:14px;border:1px solid var(--line);border-radius:9px;background:#f9f6ef}
+label{display:block;margin-bottom:4px;color:var(--ink);font-size:.86rem;font-weight:700}
+.find input,.find select{width:100%;min-height:45px;border:1px solid #b9b2a5;border-radius:5px;background:white;color:var(--ink);padding:7px 9px}
+.find input::placeholder{color:#697480}
+.find-help{grid-column:1/-1;margin:0;color:var(--muted);font-size:.81rem}
+.button{padding:8px 12px;white-space:normal;border:1px solid #c4b38d;border-radius:6px;background:var(--paper);font-size:.85rem;font-weight:700;text-decoration:none;cursor:pointer}
+.button:hover{background:#f2e8d3}.primary{color:white;background:var(--navy);border-color:var(--navy)}.primary:hover{background:#21445e}
+.result-heading{margin:22px 0 8px}.result-heading h2{margin:0}
+.count{color:var(--muted);font-size:.84rem;margin:0}
+.list{margin:0;padding:0;list-style:none;border-top:1px solid var(--line)}
+.list article{padding:13px 0 14px;border-bottom:1px solid var(--line)}
+.list h3{margin:0;font:600 1.16rem/1.25 Georgia,serif;overflow-wrap:anywhere}
+.badge{display:inline-block;font-size:.78rem;font-weight:700;padding:.16rem .45rem;background:#e9eef2;color:#294963;border-radius:4px;overflow-wrap:anywhere}
+.list dl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px 12px;margin:7px 0 0}
+dt{color:var(--muted);font-size:.79rem;font-weight:650;margin:0 0 1px}
+dd{color:var(--ink);margin:0;overflow-wrap:anywhere;font-size:.9rem}
+.list dt,.list dd{font-size:.8rem}
+.pages{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding-top:13px}
+.details section{margin-top:21px}
+.details dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:11px 17px;margin:0;padding:12px;border:1px solid var(--line);border-radius:8px}
+.details .details-pair{font-weight:700}.file-meta{margin:0;padding-left:18px}.file-meta li{margin:.35rem 0;overflow-wrap:anywhere}.file-meta small{color:var(--muted)}
+.timeline{margin:0;padding-left:16px;border-left:1px solid var(--gold);list-style:none}
+.timeline li{position:relative;margin:0 0 11px;padding:0;color:var(--muted);font-size:.86rem;overflow-wrap:anywhere}
+.timeline li::before{content:"";position:absolute;left:-21px;top:.48em;width:8px;height:8px;border-radius:50%;background:var(--gold-ink)}
+.timeline strong{display:block;color:var(--ink)}.timeline p{margin:2px 0 0}.timeline time{font-variant-numeric:tabular-nums}
+@media(max-width:850px){.layout{grid-template-columns:1fr;width:min(740px,calc(100% - 24px));margin:13px auto}.brand{padding:12px 16px;flex-direction:row;border-right:0;border-bottom:1px solid var(--gold);text-align:left}.seal{width:50px}.brand strong{font-size:22px}.brand span{margin-top:2px}.content{padding-top:16px}}
+@media(max-width:530px){.find{grid-template-columns:1fr}.find-help{grid-column:auto}.list dl,.details dl{grid-template-columns:repeat(2,minmax(0,1fr))}.list .action-row{align-items:flex-start}.list .button{min-height:44px}.content{padding-inline:15px}}
+@media(max-width:340px){.list dl,.details dl{grid-template-columns:1fr}}
+`;
+
+function shell({title,nonce,body}) {
+  return `<!doctype html><html lang="es-CO"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#10253c"><meta name="robots" content="noindex,nofollow"><title>${safe(title)} | Preludio Legal</title><style nonce="${safe(nonce)}">${css}</style></head>
+<body><main class="layout"><aside class="brand" aria-label="Identidad del bufete"><div class="seal" role="img" aria-label="Logotipo del bufete"></div><p><strong>Soluciones</strong><span>Jurídicas · Contables · Tributarias</span></p></aside><section class="content" aria-labelledby="supervision-title">${body}</section></main></body></html>`;
+}
+
+function filters(data, query) {
+  const catalog = Array.isArray(data?.filters) ? data.filters : Array.isArray(data?.estados) ? data.estados : defaultFilters;
+  const actual = new Map();
+  for(const entry of catalog){
+    const val = code(typeof entry === 'string' ? entry : entry?.value ?? entry?.estado);
+    if(val && !actual.has(val))actual.set(val,str(entry?.label)||state(val));
+  }
+  if(query.estado && !actual.has(query.estado))actual.set(query.estado,state(query.estado));
+  return `<form class="find" method="get" action="${base}" role="search" aria-label="Buscar expedientes"><div><label for="radicado-busqueda">Radicado</label><input id="radicado-busqueda" name="q" type="search" maxlength="80" pattern="[A-Za-z0-9\\-]+" autocomplete="off" spellcheck="false" autocapitalize="characters" value="${safe(query.q)}" aria-describedby="search-help" placeholder="Buscar por radicado"></div>
+<div><label for="estado-filtro">Estado</label><select id="estado-filtro" name="estado"><option value="">Todos los estados</option>${Array.from(actual,([key,name])=>`<option value="${safe(key)}"${key===query.estado?' selected':''}>${safe(name)}</option>`).join('')}</select></div><button class="button primary" type="submit">Buscar</button><p class="find-help" id="search-help">Use el radicado completo o una parte. No ingrese nombres ni datos de identificación.</p></form>`;
+}
+
+function results(data,query) {
+  const rows = (Array.isArray(data?.results) ? data.results : Array.isArray(data?.items) ? data.items : []).filter(item=>rad(item?.radicado ?? item?.reference));
+  const size = asPage(data?.pageSize ?? data?.limit ?? data?.pagination?.pageSize,20);
+  const offset = count(data?.offset ?? data?.pagination?.offset,null);
+  const page = asPage(data?.page ?? data?.pagination?.page,offset==null?query.page:Math.floor(offset/size)+1);
+  if(!rows.length)return `<div class="notice"><strong>${page>1?'No hay resultados en esta página.':query.q||query.estado?'No se encontraron coincidencias.':'No hay expedientes para consultar.'}</strong><p>${page>1?'Vuelva a la primera página para actualizar los resultados.':query.q||query.estado?'Revise el radicado o cambie el filtro de estado.':'Aquí aparecerán los expedientes disponibles para supervisión.'}</p>${page>1?`<a class="link" href="${safe(href({...query,page:1}))}">Ir a la primera página</a>`:''}</div>`;
+  const total = count(data?.total ?? data?.pagination?.total,null);
+  const pages = asPage(data?.totalPages ?? data?.pagination?.totalPages, total==null ? page + (data?.hasNext ? 1 : 0) : Math.max(page,Math.ceil(total/size)));
+  const prev = page>1;
+  const next = data?.hasNext===true || page<pages;
+  const summary = total==null ? rows.length + (rows.length===1?' resultado en esta página':' resultados en esta página')
+    : total + (total===1?' expediente':' expedientes');
+  const list = rows.map(row => {
+    const ref = rad(row.radicado ?? row.reference);
+    return `<li><article><div class="action-row"><div><h3>${safe(ref)}</h3><span class="badge">${safe(state(statusValue(row)))}</span></div><a class="button" href="${safe(href({...query,page,radicado:ref}))}" aria-label="Ver expediente ${safe(ref)}">Ver detalle</a></div>
+<dl>${textItem('Categoría',subject(row))}${item('Recepción',time(received(row)))}${item('Vencimiento',time(due(row)))}${textItem('Proyección asignada',assignedProjection(row))}${textItem('Firma registrada por',recordedSigner(row))}</dl></article></li>`;
+  }).join('');
+  return `<div class="result-heading action-row"><h2>Expedientes</h2><p class="count">${safe(summary)}</p></div><ol class="list">${list}</ol>${prev||next?`<nav class="pages" aria-label="Paginación">${prev?`<a class="button" rel="prev" href="${safe(href({...query,page:page-1}))}">Anterior</a>`:''}<p class="count">Página ${page}${total!=null?' de '+pages:''}</p>${next?`<a class="button" rel="next" href="${safe(href({...query,page:page+1}))}">Siguiente</a>`:''}</nav>`:''}`;
+}
+
+function eventList(entries,labelText) {
+  if(!Array.isArray(entries) || !entries.length)return `<p class="intro">${safe(labelText)}</p>`;
+  return '<ol class="timeline">'+entries.filter(entry=>entry && typeof entry === 'object').map(entry=>{
+    const decision = str(entry.decision ?? entry.accion ?? entry.action ?? entry.event ?? entry.tipo);
+    const ev = str(entry.title ?? entry.label) || (decision ? label(decisionLabels,decision) : stage(stageValue(entry)));
+    const stateInfo = str(entry.status ?? entry.estado);
+    const name = person(entry.actorName ?? entry.abogado ?? entry.actor ?? entry.responsable);
+    const prev = str(entry.from ?? entry.estado_anterior ?? entry.desde);
+    const next = str(entry.to ?? entry.estado_nuevo ?? entry.hasta);
+    const v = count(entry.version,null);
+    const annotation = [stageValue(entry)?stage(stageValue(entry)):null,stateInfo?state(stateInfo):null,name||null,v?'Versión '+v:null].filter(Boolean);
+    return `<li><strong>${safe(ev)}</strong><p>${time(atValue(entry))}${annotation.map(part=>' · '+safe(part)).join('')}</p>${prev&&next?`<p>${safe(state(prev))} → ${safe(state(next))}</p>`:''}</li>`;
+  }).join('')+'</ol>';
+}
+function filesMetadata(documents) {
+  const files = Array.isArray(documents) ? documents.filter(d=>d && str(d.name)) : [];
+  if (!files.length) return '<p class="intro">No hay documentos registrados para mostrar.</p>';
+  const displaySize = value => {
+    const size = count(value,null);
+    if (size==null || size===0) return '';
+    const format = new Intl.NumberFormat('es-CO',{maximumFractionDigits:1});
+    return size<1000 ? format.format(size)+' B' : size<1000000 ? format.format(size/1000)+' KB' : format.format(size/1000000)+' MB';
+  };
+  const slots = {peticion:'Petición',anexo:'Anexo',borrador:'Borrador',analisis:'Análisis',corregido:'Corregido'};
+  return '<ul class="file-meta">'+files.map(d=>{
+    const parts = [str(d.slot) ? label(slots,d.slot) : null,str(d.type),displaySize(d.size)].filter(Boolean);
+    return `<li>${safe(d.name)}${parts.length?'<br><small>'+parts.map(part=>safe(part)).join(' · ')+'</small>':''}</li>`;
+  }).join('')+'</ul>';
+}
+function detail(row,query) {
+  if(!row || rad(row.radicado ?? row.reference)!==query.radicado)return '<div class="notice"><strong>No se encontró el expediente.</strong><p>Vuelva a la búsqueda y revise el radicado.</p></div>';
+  const d = row.details || {};
+  const back = href({...query,radicado:''});
+  const stageName = str(stageValue(row));
+  const reviewPath = assignedReviewPath(row.reviewCaseId);
+  return `<div class="details"><div class="action-row"><a class="link" href="${safe(back)}">Volver a resultados</a><span class="mark">Solo consulta</span></div>
+<section aria-labelledby="data-title"><h2 id="data-title">Ficha del expediente</h2><dl>
+${textItem('Radicado',query.radicado)}${textItem('Categoría',subject(row))}${textItem('Estado',state(statusValue(row)))}
+${stageName?textItem('Etapa',stage(stageName)):''}${item('Fecha de recepción',time(received(row)))}${item('Vencimiento registrado',time(due(row)))}
+${textItem('Proyección asignada',assignedProjection(row))}${textItem('Firma asignada',assignedSigner(row))}
+${textItem('Proyección registrada por',recordedProjection(row))}${textItem('Firma registrada por',recordedSigner(row))}
+</dl></section>
+<section aria-labelledby="petition-data-title"><h2 id="petition-data-title">Datos registrados</h2><dl>
+${textItem('Solicitante',d.solicitante ?? d.applicant ?? row.solicitante)}${textItem('Documento de identidad',d.documento_identidad ?? d.identidad ?? d.identity)}
+${textItem('Correo de notificación',d.correo ?? d.email)}${textItem('Dirección de notificación',d.direccion_notificacion ?? d.address)}
+${textItem('Entidad destinataria',d.entidad_destinataria ?? d.entidad ?? d.entity)}
+${textItem('Clasificación',d.clasificacion ?? d.classification)}${textItem('Competencia',d.competencia ?? d.jurisdiction)}
+</dl></section>
+<section aria-labelledby="files-title"><h2 id="files-title">Documentos registrados</h2>${filesMetadata(row.documents)}${reviewPath?`<p><a class="button" href="${safe(reviewPath)}">Abrir mi revisión asignada</a></p>`:''}</section>
+<section aria-labelledby="history-title"><h2 id="history-title">Historial de actuaciones</h2><p class="intro">El historial refleja el registro del sistema. No acredita por sí solo una firma electrónica ni el envío de una respuesta.</p>${eventList(row.history ?? row.historial,'No hay actuaciones registradas para mostrar.')}${row.historyTruncated===true?'<p class="notice">Se muestra una parte del historial.</p>':''}</section>
+<section aria-labelledby="transitions-title"><h2 id="transitions-title">Cambios de estado</h2>${eventList(row.transitions ?? row.transiciones,'No hay cambios de estado registrados para mostrar.')}</section></div>`;
+}
+
+function renderSupervision({ data, query, nonce }={}) {
+  const q = {
+    q:rad(query?.q),estado:code(query?.estado),
+    page:asPage(query?.page),radicado:rad(query?.radicado),
+  };
+  const heading = q.radicado ? 'Expediente '+q.radicado : 'Supervisión de expedientes';
+  const header = `<header class="header"><p class="context">Preludio Legal</p><a class="link" href="/abogado/expedientes">Volver a expedientes</a></header><h1 id="supervision-title">${safe(heading)}</h1><p class="intro">Consulte el radicado, las fechas y las actuaciones. Desde aquí no se editan ni se aprueban expedientes.</p>`;
+  if (data?.allowed===false) return shell({title:heading,nonce,body:header+'<div class="notice error" role="alert"><strong>No tiene permiso para consultar esta vista.</strong><p>Si necesita acceso, solicítelo al administrador del bufete.</p></div>'});
+  if (data?.error) return shell({title:heading,nonce,body:header+`<div class="notice error" role="alert"><strong>No se pudo cargar la consulta.</strong><p>Intente de nuevo en unos minutos.</p><a class="link" href="${safe(href(q))}">Reintentar</a></div>`});
+  if(q.radicado) return shell({title:heading,nonce,body:header+detail(data?.detail ?? data?.case,q)});
+  return shell({title:heading,nonce,body:header+filters(data,q)+(q.q||q.estado?`<div class="action-row"><a class="link" href="${base}">Quitar filtros</a></div>`:'')+results(data,q)});
+}
+
+module.exports = {renderSupervision};
+
+return module.exports; })();
 const { randomBytes } = require('node:crypto');
 const { renderReview, renderQueue } = (()=>{ const module={exports:{}};
 'use strict';
@@ -294,10 +535,10 @@ ${field({ id:'entity', label:'Entidad destinataria', name:'entidad_destinataria'
   return shell({ title:'Revisión de respuesta', nonce, body:header+dossier(registry,path)+documents+form, interactive:canReview && versionReady });
 }
 
-function renderQueue({ cases, nonce, user }) {
+function renderQueue({ cases, nonce, user, supervision = false }) {
   const entries = (Array.isArray(cases) ? cases : []).filter(c => c && casePath(c.id));
   const list = entries.length ? `<ul class="case-list">${entries.map(c => `<li><div><strong>${escape(c.reference || 'Sin radicado registrado')}</strong><small>${escape(stageName(c.stage))} · ${escape(statusName(c.status))}</small><small>Vencimiento: ${escape(displayDate(c.dueAt || c.due_at))}</small></div><a class="button" href="${casePath(c.id)}">Abrir expediente</a></li>`).join('')}</ul>` : '<p class="notice">No hay expedientes disponibles para esta sesión.</p>';
-  return shell({ title:'Expedientes', nonce, body:`<div class="header"><p class="context">Preludio Legal</p>${logout}</div><h1 id="title">Expedientes</h1><p class="intro">Casos disponibles para su revisión.</p>${list}` });
+  return shell({ title:'Expedientes', nonce, body:`<div class="header"><p class="context">Preludio Legal</p>${logout}</div><h1 id="title">Expedientes</h1><p class="intro">Casos disponibles para su revisión.</p>${supervision ? '<p><a class="button" href="/abogado/expedientes/supervision">Buscar y supervisar expedientes</a></p>' : ''}${list}` });
 }
 
 module.exports = { renderReview, renderQueue };
@@ -422,6 +663,18 @@ async function deliver(c,id,stage) {
  const state=await rpc(c,'preludio_review_deliver',{k:c.deliveryKey,job_id:id,operation:sent?'delivered':'uncertain'}).catch(()=>null);
  return sent&&state?.recorded===true?'entregada':'verificar';
 }
+function supervisionData(x){
+ const adapt=(r)=>{
+  const history=Array.isArray(r.history)?r.history:[];
+  const approved=(stage)=>[...history].reverse().find(h=>h?.stage===stage&&h.decision==='aprobar'&&h.decisionDelivery==='entregada'&&Number(h.version)===Number(r.latestVersion))?.actor||null;
+  return {...r,categoria:r.category,estado:r.state,
+   assigned:{proyecta:r.proyecta||null,firma:r.firma||null},
+   proyecta:approved('proyeccion'),firma:approved('firma'),projectedBy:approved('proyeccion'),signedBy:approved('firma')};
+ };
+ const detail=x.expediente;
+ return {allowed:true,total:Number(x.total)||0,limit:Number(x.limit)||20,offset:Number(x.offset)||0,
+  results:(Array.isArray(x.items)?x.items:[]).map(adapt),detail:detail?adapt(detail):null};
+}
 module.exports=async function handler(req,res){
  const nonce=randomBytes(18).toString('base64');
  res.setHeader('Cache-Control','private, no-store, max-age=0');
@@ -442,6 +695,20 @@ module.exports=async function handler(req,res){
   if(!UUID.test(u?.id||''))return page(503,'Acceso no disponible','No fue posible verificar la sesión.');
   const params=new URL(req.url,'https://portal.invalid').searchParams;
   const route=params.get('r')||'queue',id=params.get('id'),doc=params.get('doc');
+  if(route==='supervision'){
+   if(!['GET','HEAD'].includes(req.method))return page(405,'Método no permitido','La supervisión es de solo lectura.');
+   if(process.env.PRELUDIO_REGISTRY_ENABLED!=='true')return page(404,'Supervisión no disponible','Esta vista no está habilitada aquí.');
+   const q=(params.get('q')||'').trim(), estado=(params.get('estado')||'').trim(), radicado=(params.get('radicado')||'').trim();
+   const p=params.get('page')||'1', states=new Set(['en_proceso','registrado','en_proyeccion','en_firma','decision_en_validacion','version_sustituida','prorroga_registrada','aviso_prorroga_validado','cierre_validado']);
+   if(!/^[A-Za-z0-9-]{0,80}$/.test(q)||(estado&&!states.has(estado))||(radicado&&!/^[A-Z0-9-]{1,80}$/.test(radicado))||!/^[1-9][0-9]{0,3}$/.test(p)||Number(p)>500)
+    return page(400,'Búsqueda no válida','Usa un radicado y un estado de la lista.');
+   const data=await rpc(c,'preludio_supervision',{p_radicado:radicado||null,p_query:radicado?null:q||null,p_estado:radicado?null:estado||null,p_limit:20,p_offset:radicado?0:(Number(p)-1)*20},token).catch(()=>({error:'unavailable'}));
+   if(data?.error==='forbidden')return page(403,'Supervisión no habilitada','Tu cuenta conserva el acceso a sus expedientes de revisión.');
+   if(data?.error==='not_found')return page(404,'Expediente no disponible','No existe o tu cuenta no tiene acceso de supervisión a este expediente.');
+   if(data?.error==='invalid')return page(400,'Búsqueda no válida','Verifica el radicado y los filtros.');
+   if(data?.allowed!==true)return page(503,'Supervisión no disponible','No pudimos consultar Supabase. Intenta de nuevo desde Expedientes.');
+   return send(200,renderSupervision({data:supervisionData(data),query:{q,estado,page:Number(p),radicado},nonce}));
+  }
   if((route!=='queue'&&!UUID.test(id||''))||!['queue','case','doc','decision'].includes(route))
     return page(404,'No disponible','El expediente no está asignado a esta cuenta o no existe.');
   if(route==='decision'){
@@ -484,7 +751,11 @@ module.exports=async function handler(req,res){
   }
   const data=await rpc(c,'preludio_review_read',route==='queue'?{}:{case_id:id,...(route==='doc'?{document_kind:doc}:{})},token);
   if(data?.error)return page(data.error==='unavailable'?503:404,'Expediente no disponible','No pudimos abrirlo para esta cuenta.');
-  if(route==='queue')return send(200,renderQueue({cases:Array.isArray(data)?data:[],nonce,user:{id:u.id}}));
+  if(route==='queue'){
+   const canSupervise=process.env.PRELUDIO_REGISTRY_ENABLED==='true'&&
+     await rpc(c,'preludio_supervision_habilitada',{},token).then(result=>result===true||result?.allowed===true).catch(()=>false);
+   return send(200,renderQueue({cases:Array.isArray(data)?data:[],nonce,user:{id:u.id},supervision:canSupervise}));
+  }
   if(route==='case'){
    const registry=process.env.PRELUDIO_REGISTRY_ENABLED==='true'
     ?await rpc(c,'preludio_registry_read_review',{p_review:id},token).catch(()=>({error:'unavailable'})):null;
