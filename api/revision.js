@@ -585,7 +585,8 @@ const safeResume=(raw,stage)=>{
   const u=new URL(raw);
   return u.origin==='https://demopreludio.app.n8n.cloud'&&!u.username&&!u.password&&!u.hash&&
    /^\/webhook-waiting\/[0-9]+\/(proyeccion|firma)$/.test(u.pathname)&&u.pathname.endsWith('/'+stage)&&
-   /^[?A-Za-z0-9_=&%.-]*$/.test(u.search)?u.href:null;
+   /^[?A-Za-z0-9_=&%.-]*$/.test(u.search)&&
+   (process.env.VERCEL_ENV!=='production'||(u.searchParams.getAll('preludio_portal').length===1&&u.searchParams.get('preludio_portal')==='production'))?u.href:null;
  }catch{return null;}
 };
 function one(form,name){
@@ -716,6 +717,11 @@ module.exports=async function handler(req,res){
    if(req.method!=='POST')return json(405,{error:'Método no permitido.'});
    if(process.env.VERCEL_ENV==='production' && (!KEY.test(c.deliveryKey||'')||!KEY.test(c.n8nKey||'')))return json(503,{error:'No se registró la decisión: falta configurar la entrega a n8n.'});
    if(!sameOrigin(req))return json(403,{error:'Vuelve a abrir el formulario de revisión.'});
+   if(process.env.VERCEL_ENV==='production'){
+    const target=await rpc(c,'preludio_review_target_environment',{p_case:id},token);
+    if(target?.environment==='preview')return json(409,{error:'Esta revisión comenzó antes del cambio. Registra la decisión en el portal anterior; aquí no se guardó ningún cambio.'});
+    if(target?.environment!=='production')return json(target?.error==='not_found'?404:503,{error:'No se pudo verificar el destino de esta revisión. No se registró ningún cambio.'});
+   }
    const parsed=await parseDecision(req).catch(e=>({invalid:e.message}));
    if(parsed.invalid){
     const big=parsed.invalid==='too_large';return json(big?413:422,{error:big?'El archivo supera el límite de 4 MB.':'Verifica la decisión, los campos obligatorios y el PDF (máximo 4 MB).'});
@@ -781,4 +787,5 @@ module.exports=async function handler(req,res){
     page(503,'Revisión temporalmente no disponible','Intenta volver a la bandeja.');
  }
 };
+
 
