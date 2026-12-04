@@ -43,6 +43,14 @@
       "destination": "/api/revision?r=supervision"
     },
     {
+      "source": "/abogado/expedientes/incompletas",
+      "destination": "/api/revision?r=incompletas"
+    },
+    {
+      "source": "/abogado/expedientes/mal-formuladas",
+      "destination": "/api/revision?r=malformuladas"
+    },
+    {
       "source": "/abogado/expedientes/:id",
       "destination": "/api/revision?r=case&id=:id"
     },

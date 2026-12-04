@@ -9,8 +9,8 @@
   <title>Radicar derecho de petición | Preludio Legal</title>
   <link rel="icon" href="assets/brand/favicon.svg" type="image/svg+xml">
   <link rel="preload" href="assets/fonts/public-sans.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="styles.css?v=4">
-  <script src="formulario.js?v=2" defer></script>
+  <link rel="stylesheet" href="styles.css?v=5">
+  <script src="formulario.js?v=3" defer></script>
 </head>
 <body>
   <p class="band" id="band"><strong>Entorno de demostración.</strong> Use solo personas, empresas y documentos ficticios.</p>
@@ -42,8 +42,11 @@
 
     <form id="intake" class="intake" method="post" enctype="multipart/form-data" novalidate>
       <div class="panel">
-        <section class="panel-section" aria-labelledby="docs-title">
-          <h2 class="section-title" id="docs-title">Documentos</h2>
+        <div class="tabs" role="tablist" aria-label="Partes de la radicación">
+          <button class="tab" type="button" role="tab" id="tab-docs" aria-controls="docs-panel" aria-selected="true"><span class="tab-step" aria-hidden="true">1</span><span class="tab-text"><span class="tab-label">Documentos</span><span class="tab-state">Incompleta</span></span></button>
+          <button class="tab" type="button" role="tab" id="tab-assign" aria-controls="assign-panel" aria-selected="false" tabindex="-1"><span class="tab-step" aria-hidden="true">2</span><span class="tab-text"><span class="tab-label">Asignación</span><span class="tab-state">Incompleta</span></span></button>
+        </div>
+        <section class="panel-section" id="docs-panel" role="tabpanel" aria-labelledby="tab-docs">
           <p class="section-lead">La petición es obligatoria. Los anexos son opcionales.</p>
 
           <div class="field">
@@ -73,10 +76,10 @@
             <div class="meter-head"><span id="combined-limit">Tamaño del envío</span><strong class="num" id="size-text">0 MB de 15 MB</strong></div>
             <div class="meter-track" aria-hidden="true"><div class="meter-fill" id="meter-fill"></div></div>
           </div>
+          <div class="tab-foot"><button class="btn btn-secondary" type="button" data-tab="tab-assign">Siguiente: asignación</button></div>
         </section>
 
-        <section class="panel-section" aria-labelledby="assign-title">
-          <h2 class="section-title" id="assign-title">Asignación</h2>
+        <section class="panel-section" id="assign-panel" role="tabpanel" aria-labelledby="tab-assign" hidden>
           <p class="section-lead">Quien proyecta la respuesta recibe el borrador para revisión.</p>
           <div class="field">
             <label class="label" for="lawyer">Abogado que proyecta</label>
@@ -87,6 +90,7 @@
             <textarea id="notes" name="field-3" class="input" placeholder="Contexto útil para el análisis (opcional)" maxlength="2000" aria-describedby="notes-count"></textarea>
           </div>
           <input name="field-4" type="hidden" value="">
+          <div class="tab-foot"><button class="btn btn-secondary" type="button" data-tab="tab-docs">Volver a documentos</button></div>
         </section>
       </div>
 

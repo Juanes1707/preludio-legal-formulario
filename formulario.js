@@ -23,6 +23,10 @@ const decimal = new Intl.NumberFormat('es-CO', { maximumFractionDigits: 1 });
 const clock = new Intl.DateTimeFormat('es-CO', { hour: 'numeric', minute: '2-digit' });
 const dateTime = new Intl.DateTimeFormat('es-CO', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
 
+const tabs = [...document.querySelectorAll('[role="tab"]')];
+const panelOf = tab => document.getElementById(tab.getAttribute('aria-controls'));
+const tabStates = { complete: 'Completa', incomplete: 'Incompleta', error: 'Con error' };
+
 const formatSize = bytes => bytes < MB ? Math.max(1, Math.round(bytes / 1000)) + ' KB' : decimal.format(bytes / MB) + ' MB';
 const totalSize = () => [...primary.files, ...annexes.files].reduce((sum, file) => sum + file.size, 0);
 
@@ -94,11 +98,48 @@ function markInvalid(input, invalid) {
   if (invalid) input.setAttribute('aria-invalid', 'true'); else input.removeAttribute('aria-invalid');
 }
 
+// Pestañas: ocultar un panel no borra sus campos. Cada pestaña muestra si está completa, incompleta o con error.
+function renderTabs() {
+  for (const tab of tabs) {
+    const panel = panelOf(tab);
+    const filled = [...panel.querySelectorAll('[required]')].every(input => input.type === 'file' ? input.files.length : input.value.trim());
+    const state = panel.querySelector('.is-invalid, .is-over') ? 'error' : filled ? 'complete' : 'incomplete';
+    tab.dataset.state = state;
+    tab.querySelector('.tab-state').textContent = tabStates[state];
+  }
+}
+
+function selectTab(target, focus = false) {
+  for (const tab of tabs) {
+    const on = tab === target;
+    tab.setAttribute('aria-selected', String(on));
+    tab.tabIndex = on ? 0 : -1;
+    panelOf(tab).hidden = !on;
+  }
+  if (focus) target.focus();
+}
+
+for (const tab of tabs) {
+  tab.addEventListener('click', () => selectTab(tab));
+  tab.addEventListener('keydown', event => {
+    const keys = { ArrowLeft: -1, ArrowRight: 1, Home: -Infinity, End: Infinity };
+    if (!(event.key in keys)) return;
+    event.preventDefault();
+    const step = keys[event.key];
+    const index = Number.isFinite(step) ? (tabs.indexOf(tab) + step + tabs.length) % tabs.length : step < 0 ? 0 : tabs.length - 1;
+    selectTab(tabs[index], true);
+  });
+}
+for (const button of document.querySelectorAll('[data-tab]')) {
+  button.addEventListener('click', () => selectTab(document.getElementById(button.dataset.tab), true));
+}
+
 function refresh() {
   status.hidden = true;
   for (const input of [primary, annexes, lawyer, access]) markInvalid(input, false);
   renderFields();
   renderSummary();
+  renderTabs();
   stamp(null);
 }
 
@@ -126,6 +167,10 @@ async function validate(input) {
 function fail(message, input) {
   show(message, 'error');
   if (input) markInvalid(input, true);
+  renderTabs();
+  // Lleva a la pestaña del campo con error; el mensaje sigue visible en el comprobante.
+  const tab = input && tabs.find(t => panelOf(t).contains(input));
+  if (tab) selectTab(tab);
   (input && input !== primary && input !== annexes ? input : status).focus();
 }
 
@@ -171,6 +216,8 @@ fields.addEventListener('submit', async event => {
     // El comprobante conserva lo enviado hasta el próximo cambio; los campos quedan listos para otra petición.
     fields.reset();
     renderFields();
+    renderTabs();
+    if (tabs[0]) selectTab(tabs[0]);
     stamp(new Date());
     show('Recibimos los archivos de prueba. Este acuse no es un radicado ni confirma el análisis.', 'ok');
     status.focus();
@@ -192,3 +239,4 @@ if (mode === 'test') {
   $('#band').innerHTML = '<strong>Prueba de integración.</strong> Use solo documentos ficticios. La escucha de prueba de n8n debe estar abierta.';
 }
 renderFields();
+renderTabs();

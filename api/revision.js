@@ -1,4 +1,153 @@
 'use strict';
+// Piezas compartidas del portal: el mismo marco del rediseño (styles.css) para bandejas, revisión y supervisión.
+const html = value => String(value ?? '').replace(/[&<>"']/g, char => (
+  { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]
+));
+const MENU = [
+  ['queue', '/abogado/expedientes', 'Expedientes'],
+  ['incompletas', '/abogado/expedientes/incompletas', 'Peticiones incompletas'],
+  ['malformuladas', '/abogado/expedientes/mal-formuladas', 'Mal formuladas'],
+  ['supervision', '/abogado/expedientes/supervision', 'Supervisión'],
+];
+function portalShell({ title, nonce, body, active = '', supervision = false, session = true, script = '' }) {
+  const menu = MENU.filter(([key]) => key !== 'supervision' || supervision)
+    .map(([key, href, label]) => `<a href="${href}"${key === active ? ' aria-current="page"' : ''}>${label}</a>`).join('');
+  return `<!doctype html><html lang="es-CO"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#12233a"><meta name="robots" content="noindex,nofollow"><title>${html(title)} | Preludio Legal</title><link rel="icon" href="/assets/brand/favicon.svg" type="image/svg+xml"><link rel="preload" href="/assets/fonts/public-sans.woff2" as="font" type="font/woff2" crossorigin><link rel="stylesheet" href="/styles.css?v=5">${script ? `<script nonce="${html(nonce)}" type="module">${script}</script>` : ''}</head>
+<body><header class="topbar"><div class="topbar-inner"><a class="lockup" href="${session ? '/abogado/expedientes' : '/abogado'}" aria-label="Soluciones, Preludio Legal: expedientes"><img class="brand-logo" src="/assets/brand/logo.svg" alt="Soluciones: jurídicas, contables y tributarias" width="175" height="48"><span class="lockup-divider" aria-hidden="true"></span><span class="lockup-product">Preludio Legal</span></a>${session ? '<nav class="topnav" aria-label="Sesión"><span class="topnav-note">Su sesión dura una hora</span><form action="/abogado" method="post"><button class="btn btn-secondary" name="accion" value="salir">Cerrar sesión</button></form></nav>' : ''}</div></header>
+${session ? `<nav class="portal-nav" aria-label="Portal de abogados"><div class="portal-nav-inner">${menu}</div></nav>` : ''}<main class="page portal">${body}</main></body></html>`;
+}
+
+// El análisis guardado por n8n es "Alertas: …", "Datos pendientes: …" y al final el JSON de la IA.
+function parseAnalysis(body) {
+  if (typeof body !== 'string') return null;
+  const start = body.search(/^\{/m);
+  if (start < 0) return null;
+  try {
+    const data = JSON.parse(body.slice(start));
+    if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
+    const line = /^Alertas: (.*)$/m.exec(body.slice(0, start));
+    return { data, alertas: line ? line[1].split(' | ').map(s => s.trim()).filter(Boolean) : [] };
+  } catch { return null; }
+}
+
+// Requisitos del art. 16 de la Ley 1755 de 2015, con los mismos nombres que usa n8n.
+const REQUISITOS = {
+  entidad_destinataria: 'Entidad destinataria', nombre_solicitante: 'Nombre del solicitante',
+  identificacion_solicitante: 'Identificación del solicitante', direccion_notificacion: 'Dirección de notificación',
+  objeto: 'Objeto de la petición', razones: 'Razones en que se apoya', relacion_documentos: 'Relación de documentos que aporta',
+};
+function defectsOf(a) {
+  if (!a || typeof a !== 'object') return null;
+  const text = v => typeof v === 'string' ? v.trim() : '';
+  const req = a.requisitos_art16 && typeof a.requisitos_art16 === 'object' ? a.requisitos_art16 : {};
+  const requisitos = Object.entries(REQUISITOS).map(([key, label]) => ({ label, ok: req[key]?.presente === true, valor: text(req[key]?.valor) }));
+  const anexos = (Array.isArray(a.anexos_mencionados) ? a.anexos_mencionados : [])
+    .filter(m => m?.encontrado !== true && text(m?.descripcion))
+    .map(m => ({ label: 'Documento mencionado y no aportado', detalle: text(m.descripcion) }));
+  const faltan = [...requisitos.filter(r => !r.ok).map(r => ({ label: r.label, detalle: '' })), ...anexos];
+  const comp = a.competencia && typeof a.competencia === 'object' ? a.competencia : {};
+  const sugerida = text(comp.entidad_competente_sugerida);
+  const defectos = [];
+  if (comp.estado === 'no_competente') defectos.push({ kind: 'competencia', label: 'La entidad destinataria no es competente', detalle: [text(comp.motivo), sugerida && 'Entidad sugerida: ' + sugerida].filter(Boolean).join('. ') });
+  else if (comp.estado === 'dudoso') defectos.push({ kind: 'dudosa', label: 'Competencia dudosa', detalle: text(comp.motivo) });
+  const asks = (Array.isArray(a.solicitudes) ? a.solicitudes : []).map(s => text(s?.texto)).filter(Boolean);
+  if (a.pide_algo_concreto === false || (Array.isArray(a.solicitudes) && !asks.length)) defectos.push({ kind: 'objeto', label: 'No pide nada concreto', detalle: '' });
+  if (a.coherencia?.coherente === false) defectos.push({ kind: 'objeto', label: 'Los hechos no coinciden con lo que pide', detalle: text(a.coherencia.observacion) });
+  if (a.ambigua === true) defectos.push({ kind: 'objeto', label: 'La petición es ambigua', detalle: '' });
+  const datos = a.datos && typeof a.datos === 'object' ? a.datos : {};
+  // Mismo orden que n8n al escoger el borrador: primero competencia, luego requisitos del art. 16.
+  const draft = comp.estado === 'no_competente' ? 'remision' : requisitos.some(r => !r.ok) ? 'requerimiento' : 'respuesta';
+  return { requisitos, faltan, defectos, asks, draft, sugerida, solicitante: text(datos.solicitante), entidad: text(datos.entidad_destinataria) };
+}
+
+const DOCS = {
+  requerimiento: 'Requerimiento para completar (art. 17)',
+  aclaracion: 'Devolución para aclarar (art. 19)',
+  remision: 'Remisión por competencia (art. 21)',
+};
+// Qué documento corresponde en cada bandeja y si el borrador de n8n ya lo es.
+function planFor(kind, found) {
+  if (found.draft === 'remision') return { doc: DOCS.remision, explain: 'La IA ya redactó la remisión a la entidad competente. Revísela y decida.', cta: 'Revisar remisión', preparar: '' };
+  if (kind === 'incompletas') {
+    return found.draft === 'requerimiento'
+      ? { doc: DOCS.requerimiento, explain: 'La IA ya redactó el requerimiento con lo que falta. Debe enviarse dentro de los 10 días hábiles siguientes a la radicación.', cta: 'Revisar requerimiento', preparar: '' }
+      : { doc: DOCS.requerimiento, explain: 'El borrador actual responde de fondo. Al abrirlo, la devolución para nueva versión ya trae la instrucción del requerimiento.', cta: 'Generar requerimiento', preparar: 'requerimiento' };
+  }
+  if (found.defectos.some(d => d.kind === 'objeto')) return { doc: DOCS.aclaracion, explain: 'Al abrirlo, la devolución para nueva versión ya trae la instrucción para que la IA redacte la solicitud de aclaración.', cta: 'Generar solicitud de aclaración', preparar: 'aclaracion' };
+  return { doc: DOCS.remision, explain: 'Confirme la competencia. Si la entidad no es competente, la devolución para nueva versión ya trae la instrucción de la remisión.', cta: 'Generar remisión', preparar: 'remision' };
+}
+function instructionFor(preparar, found) {
+  const list = items => items.map(d => d.label + (d.detalle ? ' (' + d.detalle + ')' : '')).join('; ');
+  const text = preparar === 'requerimiento'
+    ? 'Redacta un requerimiento al peticionario según el art. 17 de la Ley 1755 de 2015, no una respuesta de fondo. Pide que complete: ' + list(found.faltan) + '. Indica que tiene un mes para completar la solicitud y que, si no lo hace ni pide prórroga, se entenderá que desistió.'
+    : preparar === 'aclaracion'
+      ? 'Redacta una devolución al peticionario según el art. 19 de la Ley 1755 de 2015, no una respuesta de fondo. Explica que no se comprende la petición por lo siguiente: ' + list(found.defectos.filter(d => d.kind === 'objeto')) + '. Pide que la corrija o aclare dentro de los 10 días siguientes e indica que, si no lo hace, se archivará.'
+      : preparar === 'remision'
+        ? 'Redacta el aviso de falta de competencia y la remisión según el art. 21 de la Ley 1755 de 2015, no una respuesta de fondo.' + (found.sugerida ? ' Entidad sugerida por el análisis: ' + found.sugerida + '; confírmala.' : '')
+        : '';
+  return text.slice(0, 4000);
+}
+
+// PDF de texto (A4, Helvetica, WinAnsi) con la versión editada del borrador. Se inyecta tal cual en el navegador:
+// no usa nada de fuera de la función.
+function textPdf(text, footer) {
+  const SIZE = 11, LEAD = 15, LEFT = 72, TOP = 770, BOTTOM = 72, WIDTH = 451 * 0.98;
+  const ascii = '278 278 355 556 556 889 667 191 333 333 389 584 278 333 278 278 556 556 556 556 556 556 556 556 556 556 278 278 584 584 584 556 1015 667 667 722 722 667 611 778 722 278 500 667 556 833 722 778 667 778 722 667 611 722 667 944 667 667 611 278 278 278 469 556 333 556 556 500 556 556 278 556 556 222 222 500 222 833 556 556 556 556 333 500 278 556 500 722 500 500 500 334 260 334 584'.split(' ').map(Number);
+  const SPECIAL = { '€': [128, 556], '…': [133, 1000], '‘': [145, 222], '’': [146, 222], '“': [147, 333], '”': [148, 333], '•': [149, 350], '–': [150, 556], '—': [151, 1000] };
+  const LATIN = { 160: 278, 161: 333, 167: 556, 169: 737, 170: 370, 171: 556, 174: 737, 176: 400, 183: 278, 186: 365, 187: 556, 191: 611, 215: 584, 223: 611 };
+  const glyph = ch => {
+    const c = ch.codePointAt(0);
+    if (c >= 32 && c <= 126) return [c, ascii[c - 32]];
+    if (SPECIAL[ch]) return SPECIAL[ch];
+    if (c >= 160 && c <= 255) {
+      const base = ch.normalize('NFD').codePointAt(0);
+      // Letras acentuadas: ancho de la letra base (mínimo el de la í); lo desconocido cuenta como ancho máximo.
+      return [c, LATIN[c] ?? (base !== c && base >= 65 && base <= 122 ? Math.max(ascii[base - 32], 278) : 1000)];
+    }
+    return [63, 556];
+  };
+  const measure = s => [...s].reduce((sum, ch) => sum + glyph(ch)[1], 0) * SIZE / 1000;
+  const lines = [];
+  for (const para of String(text).replace(/\r\n?/g, '\n').replace(/\t/g, '    ').split('\n')) {
+    let line = '';
+    for (let word of para.split(' ')) {
+      while (measure(word) > WIDTH) {
+        const chars = [...word];
+        let cut = 1;
+        while (cut < chars.length && measure(chars.slice(0, cut + 1).join('')) <= WIDTH) cut++;
+        if (line) { lines.push(line); line = ''; }
+        lines.push(chars.slice(0, cut).join(''));
+        word = chars.slice(cut).join('');
+      }
+      const next = line ? line + ' ' + word : word;
+      if (line && measure(next) > WIDTH) { lines.push(line); line = word; } else line = next;
+    }
+    lines.push(line);
+  }
+  const perPage = Math.floor((TOP - BOTTOM) / LEAD) + 1;
+  const pages = [];
+  for (let i = 0; i < lines.length; i += perPage) pages.push(lines.slice(i, i + perPage));
+  if (!pages.length) pages.push([]);
+  const literal = s => '(' + [...s].map(ch => {
+    const c = String.fromCharCode(glyph(ch)[0]);
+    return c === '\\' || c === '(' || c === ')' ? '\\' + c : c;
+  }).join('') + ')';
+  const streams = pages.map((page, i) => 'BT /F1 ' + SIZE + ' Tf ' + LEAD + ' TL ' + LEFT + ' ' + TOP + ' Td\n' +
+    page.map((l, j) => literal(l) + (j ? " '" : ' Tj')).join('\n') + '\nET\nBT /F1 8 Tf ' + LEFT + ' 40 Td ' +
+    literal(String(footer || '') + ' · Página ' + (i + 1) + ' de ' + pages.length) + ' Tj ET');
+  const objects = ['<</Type/Catalog/Pages 2 0 R>>',
+    '<</Type/Pages/Kids[' + pages.map((_, i) => (4 + 2 * i) + ' 0 R').join(' ') + ']/Count ' + pages.length + '>>',
+    '<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>'];
+  streams.forEach((s, i) => objects.push(
+    '<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Resources<</Font<</F1 3 0 R>>>>/Contents ' + (5 + 2 * i) + ' 0 R>>',
+    '<</Length ' + s.length + '>>\nstream\n' + s + '\nendstream'));
+  let out = '%PDF-1.4\n%âãÏÓ\n';
+  const offsets = objects.map((body, i) => { const at = out.length; out += (i + 1) + ' 0 obj\n' + body + '\nendobj\n'; return at; });
+  const xref = out.length;
+  out += 'xref\n0 ' + (objects.length + 1) + '\n0000000000 65535 f \n' + offsets.map(o => String(o).padStart(10, '0') + ' 00000 n \n').join('') +
+    'trailer\n<</Size ' + (objects.length + 1) + '/Root 1 0 R>>\nstartxref\n' + xref + '\n%%EOF\n';
+  return Uint8Array.from(out, ch => ch.charCodeAt(0));
+}
 const {renderSupervision}=(()=>{ const module={exports:{}};
 'use strict';
 
@@ -82,62 +231,7 @@ const output = value => safe(str(value) || missing);
 const item = (key, value) => '<div><dt>'+safe(key)+'</dt><dd>'+value+'</dd></div>';
 const textItem = (key, value) => item(key,output(value));
 
-const css = `
-:root{color-scheme:light;font:16px/1.5 "Segoe UI",Arial,sans-serif;--ink:#10253c;--navy:#0d2034;--gold:#b4935b;--gold-ink:#725421;--paper:#fffdfa;--ivory:#f3efe7;--muted:#4e5e6d;--line:#ddd3c2}
-*{box-sizing:border-box}
-body{margin:0;background:var(--ivory);color:var(--ink)}
-button,input,select{font:inherit}
-:focus-visible{outline:2px solid #825c24;outline-offset:3px}
-.layout{display:grid;grid-template-columns:194px minmax(0,1fr);width:min(1184px,calc(100% - 54px));margin:33px auto;background:var(--paper);border:1px solid var(--line);border-radius:16px;overflow:hidden;box-shadow:0 18px 45px #10253c10}
-.brand{display:flex;flex-direction:column;align-items:center;gap:17px;padding:40px 13px;background:radial-gradient(ellipse at 45% 7%,#1d3856,var(--navy) 64%);color:#fbfaf6;border-right:1px solid var(--gold);text-align:center}
-.seal{width:105px;aspect-ratio:1;flex:none;border-radius:50%;background:var(--navy) url(/assets/referencia.png) 12.295% 44.8% / 678.832% auto no-repeat;box-shadow:0 0 0 4px #c6a46437,0 12px 30px #0814236b}
-.brand p{margin:0}.brand strong{display:block;font:700 25px/1.05 Georgia,serif}.brand span{display:block;margin-top:6px;color:#ebd3a5;font-size:.69rem}
-.content{min-width:0;padding:25px clamp(19px,4vw,44px) 35px}
-.header,.action-row{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:5px 13px}
-.context{margin:0;color:var(--gold-ink);font-size:.86rem;font-weight:700}
-.link,.button{display:inline-flex;align-items:center;justify-content:center;min-height:44px;color:var(--ink)}
-.link{padding:5px 0;text-underline-offset:4px;font-size:.89rem}
-.link:hover{color:var(--gold-ink)}
-h1{font:500 clamp(2.05rem,4.4vw,3.2rem)/1.08 Georgia,serif;letter-spacing:-.035em;margin:3px 0 0;overflow-wrap:anywhere}
-h2{font:600 1.42rem/1.23 Georgia,serif;margin:0 0 10px}
-.intro{margin:6px 0 17px;color:var(--muted);max-width:70ch}
-.mark{display:inline-flex;padding:.2rem .5rem;color:#654916;background:#f6ecd9;border:1px solid #e6d4aa;border-radius:5px;font-size:.78rem;font-weight:700}
-.notice{border-inline-start:3px solid var(--gold);padding:12px 14px;margin:17px 0;background:#f8f0df;color:#694c1e}
-.notice p{margin:4px 0 0}.error{background:#fff0eb;color:#842f25;border-color:#a55248}
-.find{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr) auto;align-items:end;gap:11px;padding:14px;border:1px solid var(--line);border-radius:9px;background:#f9f6ef}
-label{display:block;margin-bottom:4px;color:var(--ink);font-size:.86rem;font-weight:700}
-.find input,.find select{width:100%;min-height:45px;border:1px solid #b9b2a5;border-radius:5px;background:white;color:var(--ink);padding:7px 9px}
-.find input::placeholder{color:#697480}
-.find-help{grid-column:1/-1;margin:0;color:var(--muted);font-size:.81rem}
-.button{padding:8px 12px;white-space:normal;border:1px solid #c4b38d;border-radius:6px;background:var(--paper);font-size:.85rem;font-weight:700;text-decoration:none;cursor:pointer}
-.button:hover{background:#f2e8d3}.primary{color:white;background:var(--navy);border-color:var(--navy)}.primary:hover{background:#21445e}
-.result-heading{margin:22px 0 8px}.result-heading h2{margin:0}
-.count{color:var(--muted);font-size:.84rem;margin:0}
-.list{margin:0;padding:0;list-style:none;border-top:1px solid var(--line)}
-.list article{padding:13px 0 14px;border-bottom:1px solid var(--line)}
-.list h3{margin:0;font:600 1.16rem/1.25 Georgia,serif;overflow-wrap:anywhere}
-.badge{display:inline-block;font-size:.78rem;font-weight:700;padding:.16rem .45rem;background:#e9eef2;color:#294963;border-radius:4px;overflow-wrap:anywhere}
-.list dl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px 12px;margin:7px 0 0}
-dt{color:var(--muted);font-size:.79rem;font-weight:650;margin:0 0 1px}
-dd{color:var(--ink);margin:0;overflow-wrap:anywhere;font-size:.9rem}
-.list dt,.list dd{font-size:.8rem}
-.pages{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding-top:13px}
-.details section{margin-top:21px}
-.details dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:11px 17px;margin:0;padding:12px;border:1px solid var(--line);border-radius:8px}
-.details .details-pair{font-weight:700}.file-meta{margin:0;padding-left:18px}.file-meta li{margin:.35rem 0;overflow-wrap:anywhere}.file-meta small{color:var(--muted)}
-.timeline{margin:0;padding-left:16px;border-left:1px solid var(--gold);list-style:none}
-.timeline li{position:relative;margin:0 0 11px;padding:0;color:var(--muted);font-size:.86rem;overflow-wrap:anywhere}
-.timeline li::before{content:"";position:absolute;left:-21px;top:.48em;width:8px;height:8px;border-radius:50%;background:var(--gold-ink)}
-.timeline strong{display:block;color:var(--ink)}.timeline p{margin:2px 0 0}.timeline time{font-variant-numeric:tabular-nums}
-@media(max-width:850px){.layout{grid-template-columns:1fr;width:min(740px,calc(100% - 24px));margin:13px auto}.brand{padding:12px 16px;flex-direction:row;border-right:0;border-bottom:1px solid var(--gold);text-align:left}.seal{width:50px}.brand strong{font-size:22px}.brand span{margin-top:2px}.content{padding-top:16px}}
-@media(max-width:530px){.find{grid-template-columns:1fr}.find-help{grid-column:auto}.list dl,.details dl{grid-template-columns:repeat(2,minmax(0,1fr))}.list .action-row{align-items:flex-start}.list .button{min-height:44px}.content{padding-inline:15px}}
-@media(max-width:340px){.list dl,.details dl{grid-template-columns:1fr}}
-`;
-
-function shell({title,nonce,body}) {
-  return `<!doctype html><html lang="es-CO"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#10253c"><meta name="robots" content="noindex,nofollow"><title>${safe(title)} | Preludio Legal</title><style nonce="${safe(nonce)}">${css}</style></head>
-<body><main class="layout"><aside class="brand" aria-label="Identidad del bufete"><div class="seal" role="img" aria-label="Logotipo del bufete"></div><p><strong>Soluciones</strong><span>Jurídicas · Contables · Tributarias</span></p></aside><section class="content" aria-labelledby="supervision-title">${body}</section></main></body></html>`;
-}
+const shell = ({title,nonce,body}) => portalShell({title,nonce,body,active:'supervision',supervision:true});
 
 function filters(data, query) {
   const catalog = Array.isArray(data?.filters) ? data.filters : Array.isArray(data?.estados) ? data.estados : defaultFilters;
@@ -148,7 +242,7 @@ function filters(data, query) {
   }
   if(query.estado && !actual.has(query.estado))actual.set(query.estado,state(query.estado));
   return `<form class="find" method="get" action="${base}" role="search" aria-label="Buscar expedientes"><div><label for="radicado-busqueda">Radicado</label><input id="radicado-busqueda" name="q" type="search" maxlength="80" pattern="[A-Za-z0-9\\-]+" autocomplete="off" spellcheck="false" autocapitalize="characters" value="${safe(query.q)}" aria-describedby="search-help" placeholder="Buscar por radicado"></div>
-<div><label for="estado-filtro">Estado</label><select id="estado-filtro" name="estado"><option value="">Todos los estados</option>${Array.from(actual,([key,name])=>`<option value="${safe(key)}"${key===query.estado?' selected':''}>${safe(name)}</option>`).join('')}</select></div><button class="button primary" type="submit">Buscar</button><p class="find-help" id="search-help">Use el radicado completo o una parte. No ingrese nombres ni datos de identificación.</p></form>`;
+<div><label for="estado-filtro">Estado</label><select id="estado-filtro" name="estado"><option value="">Todos los estados</option>${Array.from(actual,([key,name])=>`<option value="${safe(key)}"${key===query.estado?' selected':''}>${safe(name)}</option>`).join('')}</select></div><button class="btn btn-primary btn-inline" type="submit">Buscar</button><p class="find-help" id="search-help">Use el radicado completo o una parte. No ingrese nombres ni datos de identificación.</p></form>`;
 }
 
 function results(data,query) {
@@ -165,10 +259,10 @@ function results(data,query) {
     : total + (total===1?' expediente':' expedientes');
   const list = rows.map(row => {
     const ref = rad(row.radicado ?? row.reference);
-    return `<li><article><div class="action-row"><div><h3>${safe(ref)}</h3><span class="badge">${safe(state(statusValue(row)))}</span></div><a class="button" href="${safe(href({...query,page,radicado:ref}))}" aria-label="Ver expediente ${safe(ref)}">Ver detalle</a></div>
+    return `<li><article><div class="action-row"><div><h3>${safe(ref)}</h3><span class="badge">${safe(state(statusValue(row)))}</span></div><a class="btn btn-secondary" href="${safe(href({...query,page,radicado:ref}))}" aria-label="Ver expediente ${safe(ref)}">Ver detalle</a></div>
 <dl>${textItem('Categoría',subject(row))}${item('Recepción',time(received(row)))}${item('Vencimiento',time(due(row)))}${textItem('Proyección asignada',assignedProjection(row))}${textItem('Firma registrada por',recordedSigner(row))}</dl></article></li>`;
   }).join('');
-  return `<div class="result-heading action-row"><h2>Expedientes</h2><p class="count">${safe(summary)}</p></div><ol class="list">${list}</ol>${prev||next?`<nav class="pages" aria-label="Paginación">${prev?`<a class="button" rel="prev" href="${safe(href({...query,page:page-1}))}">Anterior</a>`:''}<p class="count">Página ${page}${total!=null?' de '+pages:''}</p>${next?`<a class="button" rel="next" href="${safe(href({...query,page:page+1}))}">Siguiente</a>`:''}</nav>`:''}`;
+  return `<div class="result-heading action-row"><h2>Expedientes</h2><p class="count">${safe(summary)}</p></div><ol class="list">${list}</ol>${prev||next?`<nav class="pages" aria-label="Paginación">${prev?`<a class="btn btn-secondary" rel="prev" href="${safe(href({...query,page:page-1}))}">Anterior</a>`:''}<p class="count">Página ${page}${total!=null?' de '+pages:''}</p>${next?`<a class="btn btn-secondary" rel="next" href="${safe(href({...query,page:page+1}))}">Siguiente</a>`:''}</nav>`:''}`;
 }
 
 function eventList(entries,labelText) {
@@ -219,7 +313,7 @@ ${textItem('Correo de notificación',d.correo ?? d.email)}${textItem('Dirección
 ${textItem('Entidad destinataria',d.entidad_destinataria ?? d.entidad ?? d.entity)}
 ${textItem('Clasificación',d.clasificacion ?? d.classification)}${textItem('Competencia',d.competencia ?? d.jurisdiction)}
 </dl></section>
-<section aria-labelledby="files-title"><h2 id="files-title">Documentos registrados</h2>${filesMetadata(row.documents)}${reviewPath?`<p><a class="button" href="${safe(reviewPath)}">Abrir mi revisión asignada</a></p>`:''}</section>
+<section aria-labelledby="files-title"><h2 id="files-title">Documentos registrados</h2>${filesMetadata(row.documents)}${reviewPath?`<p><a class="btn btn-secondary" href="${safe(reviewPath)}">Abrir mi revisión asignada</a></p>`:''}</section>
 <section aria-labelledby="history-title"><h2 id="history-title">Historial de actuaciones</h2><p class="intro">El historial refleja el registro del sistema. No acredita por sí solo una firma electrónica ni el envío de una respuesta.</p>${eventList(row.history ?? row.historial,'No hay actuaciones registradas para mostrar.')}${row.historyTruncated===true?'<p class="notice">Se muestra una parte del historial.</p>':''}</section>
 <section aria-labelledby="transitions-title"><h2 id="transitions-title">Cambios de estado</h2>${eventList(row.transitions ?? row.transiciones,'No hay cambios de estado registrados para mostrar.')}</section></div>`;
 }
@@ -230,7 +324,7 @@ function renderSupervision({ data, query, nonce }={}) {
     page:asPage(query?.page),radicado:rad(query?.radicado),
   };
   const heading = q.radicado ? 'Expediente '+q.radicado : 'Supervisión de expedientes';
-  const header = `<header class="header"><p class="context">Preludio Legal</p><a class="link" href="/abogado/expedientes">Volver a expedientes</a></header><h1 id="supervision-title">${safe(heading)}</h1><p class="intro">Consulte el radicado, las fechas y las actuaciones. Desde aquí no se editan ni se aprueban expedientes.</p>`;
+  const header = `<a class="crumb" href="/abogado/expedientes"><span aria-hidden="true">←</span> Expedientes</a><p class="eyebrow">Solo consulta</p><h1 class="page-title" id="supervision-title">${safe(heading)}</h1><p class="intro">Consulte el radicado, las fechas y las actuaciones. Desde aquí no se editan ni se aprueban expedientes.</p>`;
   if (data?.allowed===false) return shell({title:heading,nonce,body:header+'<div class="notice error" role="alert"><strong>No tiene permiso para consultar esta vista.</strong><p>Si necesita acceso, solicítelo al administrador del bufete.</p></div>'});
   if (data?.error) return shell({title:heading,nonce,body:header+`<div class="notice error" role="alert"><strong>No se pudo cargar la consulta.</strong><p>Intente de nuevo en unos minutos.</p><a class="link" href="${safe(href(q))}">Reintentar</a></div>`});
   if(q.radicado) return shell({title:heading,nonce,body:header+detail(data?.detail ?? data?.case,q)});
@@ -241,17 +335,17 @@ module.exports = {renderSupervision};
 
 return module.exports; })();
 const { randomBytes } = require('node:crypto');
-const { renderReview, renderQueue } = (()=>{ const module={exports:{}};
+const { renderReview, renderQueue, renderTray } = (()=>{ const module={exports:{}};
 'use strict';
 
-const escape = value => String(value ?? '').replace(/[&<>"']/g, char => (
-  { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]
-));
+const escape = html;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const queuePath = '/abogado/expedientes';
 const casePath = id => uuid.test(String(id ?? '')) ? queuePath + '/' + id : '';
 const stageName = stage => stage === 'proyeccion' ? 'Proyección' : stage === 'firma' ? 'Revisión y firma' : 'Sin etapa registrada';
 const statusLabels = {
+  pendiente: 'Pendiente de decisión',
+  registrada: 'Decisión registrada',
   PENDIENTE_PROYECCION: 'Pendiente de proyección',
   PENDIENTE_FIRMA: 'Pendiente de firma',
   APROBADO: 'Aprobado',
@@ -261,6 +355,8 @@ const statusLabels = {
   PRORROGA_REGISTRADA: 'Prórroga registrada',
 };
 const statusName = status => typeof status === 'string' && status ? (Object.hasOwn(statusLabels, status) ? statusLabels[status] : status) : 'No registrado';
+const statusBadge = status => `<span class="badge${status === 'pendiente' ? ' is-pending' : status === 'registrada' ? ' is-done' : ''}">${escape(statusName(status))}</span>`;
+const decisionNames = { aprobar: 'Aprobación', nueva_version: 'Nueva versión solicitada', prorroga: 'Prórroga registrada' };
 const dateFormatter = new Intl.DateTimeFormat('es-CO', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'America/Bogota' });
 const dayFormatter = new Intl.DateTimeFormat('es-CO', { dateStyle: 'medium', timeZone: 'America/Bogota' });
 function displayDate(value) {
@@ -269,72 +365,59 @@ function displayDate(value) {
   const date = new Date(dayOnly ? value + 'T12:00:00-05:00' : value);
   return Number.isFinite(date.getTime()) ? (dayOnly ? dayFormatter : dateFormatter).format(date) : 'No registrado';
 }
-
-const css = `
-:root{color-scheme:light;font:16px/1.5 "Segoe UI",Arial,sans-serif;--ink:#10253c;--navy:#0d2034;--gold:#b4935b;--gold-ink:#725421;--paper:#fffdfa;--ivory:#f3efe7;--muted:#4e5e6d;--line:#ddd3c2}
-*{box-sizing:border-box}body{margin:0;background:var(--ivory);color:var(--ink)}[hidden]{display:none!important}
-button,input,select,textarea{font:inherit}
-:focus-visible{outline:2px solid #825c24;outline-offset:3px}
-.layout{display:grid;grid-template-columns:238px minmax(0,1fr);width:min(1184px,calc(100% - 54px));margin:32px auto;background:var(--paper);border:1px solid var(--line);border-radius:16px;overflow:hidden;box-shadow:0 18px 45px #10253c10}
-.brand{display:flex;flex-direction:column;align-items:center;gap:18px;padding:48px 17px;background:radial-gradient(ellipse at 45% 16%,#1d3856,var(--navy) 61%);color:#fbfaf6;border-right:1px solid var(--gold);text-align:center}
-.seal{width:116px;aspect-ratio:1;flex:none;border-radius:50%;background:var(--navy) url(/assets/referencia.png) 12.295% 44.8% / 678.832% auto no-repeat;box-shadow:0 0 0 4px #c6a46437,0 12px 30px #0814236b}
-.brand p{margin:0}.brand strong{display:block;font:700 27px/1.1 Georgia,serif}.brand span{display:block;margin-top:7px;color:#ebd3a5;font-size:.72rem}
-.content{min-width:0;padding:30px 39px 34px}
-.header{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px 12px;margin-bottom:6px}
-.context{margin:0;color:var(--gold-ink);font-size:.85rem;font-weight:750}
-.back{display:inline-flex;align-items:center;min-height:44px;color:#42566d;text-decoration:underline;text-underline-offset:3px;font-size:.88rem}.back:hover{color:var(--navy)}.registry{border:1px solid #ded6c6;border-radius:12px;padding:1rem;margin:1rem 0}.registry dl{display:grid;grid-template-columns:minmax(7rem,1fr) 2fr;gap:.35rem .9rem}.registry dt{font-weight:600}.registry dd{margin:0;overflow-wrap:anywhere}.account-nav{display:flex;align-items:center;gap:14px;flex-wrap:wrap}.logout-form{margin:0}.logout-form button{border:0;background:none;cursor:pointer;padding:0;font:inherit;font-size:.88rem}
-h1{font:500 clamp(2.05rem,4.4vw,3.05rem)/1.08 Georgia,serif;letter-spacing:-.035em;margin:0}
-.intro{margin:7px 0 15px;color:var(--muted);overflow-wrap:anywhere}
-.meta{display:flex;flex-wrap:wrap;gap:8px 21px;margin:0 0 12px;padding:10px 12px;border:1px solid var(--line);border-radius:7px;color:var(--muted);font-size:.83rem}
-.meta div{display:flex;gap:5px;flex-wrap:wrap}.meta dt{font-weight:700;color:var(--ink)}.meta dd{margin:0}
-.notice{border-inline-start:3px solid var(--gold);padding:9px 12px;margin:0 0 20px;background:#f5ecda;color:#644917;font-size:.84rem;overflow-wrap:anywhere}
-.notice.error,.status[data-error=true]{background:#fff0eb;color:#8a3428;border-color:#ac685d}
-h2,legend{font:600 1.43rem/1.2 Georgia,serif;margin:0 0 9px;padding:0}h3{font-size:.97rem;margin:0}
-.documents{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:11px;margin-bottom:20px}
-.document{display:flex;flex-direction:column;min-width:0;padding:13px;border:1px solid var(--line);border-radius:8px;background:white}
-.document p,.hint,.subtitle{font-size:.84rem;color:var(--muted);margin:5px 0 9px}
-.document p{flex:1}.actions{display:flex;flex-wrap:wrap;gap:6px}
-.button,.submit{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:8px 10px;border:1px solid #c4b38d;border-radius:6px;background:var(--paper);color:var(--navy);font-size:.83rem;font-weight:700;text-decoration:none;cursor:pointer}
-.button:hover{background:#f3ead6}.button.primary,.submit{color:white;background:var(--navy);border-color:var(--navy)}.button.primary:hover,.submit:not(:disabled):hover{background:#21445e}
-.replace{margin-bottom:20px;padding:12px 14px;border:1px dashed #b8a784;border-radius:8px;background:#faf7f0}
-.replace label{margin:0;font-size:inherit}
-.file-picker{display:grid;gap:5px;overflow-wrap:anywhere}
-.file-picker input{max-width:100%;width:100%;min-height:44px;padding:4px 0;color:var(--muted);font-size:.84rem}
-.file-picker input::file-selector-button{min-height:36px;border:1px solid #c4b38d;border-radius:5px;padding:5px 8px;background:var(--paper);color:var(--navy);font-weight:700;cursor:pointer}
-.file-picker input:hover::file-selector-button{background:#f3ead6}
-fieldset{min-width:0;padding:0;border:0;margin:0 0 18px}
-.fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:11px 14px}
-.wide{grid-column:1/-1}label{display:block;font-size:.85rem;font-weight:700;margin-bottom:4px}
-.required{color:var(--gold-ink)}input[type=text],input[type=email],input[type=date],textarea,select{display:block;min-width:0;min-height:44px;width:100%;padding:7px 9px;background:white;border:1px solid #c9c2b6;border-radius:5px;color:var(--ink);font-size:.92rem}
-textarea{min-height:68px;resize:vertical}
-.confirmation{display:flex;align-items:center;gap:10px;min-height:44px;margin:0 0 8px;cursor:pointer}.confirmation input{width:18px;height:18px;flex:none;accent-color:var(--navy)}
-.submit{width:100%;min-height:48px}.submit:disabled{background:#526477;border-color:#526477;cursor:not-allowed}.status{margin:8px 0 0;padding:8px 11px;background:#edf1ed;border-radius:5px;overflow-wrap:anywhere}
-.case-list{list-style:none;margin:13px 0 0;padding:0;border-top:1px solid var(--line)}
-.case-list li{display:flex;justify-content:space-between;align-items:center;gap:7px 16px;flex-wrap:wrap;border-bottom:1px solid var(--line);padding:10px 0}
-.case-list small{display:block;color:var(--muted)}
-@media(max-width:850px){.layout{grid-template-columns:1fr;width:min(730px,calc(100% - 30px));margin:18px auto}.brand{padding:14px 18px;flex-direction:row;justify-content:flex-start;gap:15px;border-right:0;border-bottom:1px solid var(--gold);text-align:left}.seal{width:58px}.brand strong{font-size:23px}.brand span{margin-top:3px}.content{padding:21px 24px}}
-@media(max-width:560px){.content{padding:17px 16px}.documents,.fields{grid-template-columns:1fr}.case-list li{align-items:flex-start}}
-`;
+const sizeText = bytes => {
+  const n = Number(bytes);
+  if (!Number.isFinite(n) || n <= 0) return '';
+  return n < 1_000_000 ? Math.max(1, Math.round(n / 1000)) + ' KB' : (n / 1_000_000).toLocaleString('es-CO', { maximumFractionDigits: 1 }) + ' MB';
+};
+const misses = items => '<ul class="misses">' + items.map(d => `<li><span>${escape(d.label)}${d.detalle ? `<small>${escape(d.detalle)}</small>` : ''}</span></li>`).join('') + '</ul>';
 
 const client = String.raw`
 (() => {
+  ${textPdf}
   const form = document.getElementById('review');
+  const editor = document.getElementById('draft-editor');
+  const editorState = document.getElementById('editor-state');
+  const edited = () => Boolean(editor) && !editor.readOnly && editor.value !== editor.defaultValue;
+  const footer = () => form ? 'Radicado ' + form.dataset.reference + ' · versión ' + form.dataset.version : 'Borrador';
+  const editorPdf = () => textPdf(editor.value, footer());
+  let update = () => {};
+
+  if (editor && !editor.readOnly) {
+    const mark = () => {
+      const on = edited();
+      editorState.textContent = on ? 'Editado: al aprobar se enviará su versión en PDF' : 'Sin cambios';
+      editorState.classList.toggle('is-edited', on);
+      update();
+    };
+    editor.addEventListener('input', mark);
+    document.getElementById('editor-reset').addEventListener('click', () => { editor.value = editor.defaultValue; mark(); editor.focus(); });
+    document.getElementById('editor-preview').addEventListener('click', () => {
+      const url = URL.createObjectURL(new Blob([editorPdf()], { type: 'application/pdf' }));
+      window.open(url, '_blank', 'noopener');
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    });
+  }
   if (!form) return;
-  const decision = form.elements.decision;
+
   const date = form.elements.nuevo_vencimiento;
   const comments = form.elements.comentarios_nueva_version;
   const author = form.elements.abogado_proyecta;
   const signer = form.elements.abogado_revisa_firma;
   const upload = form.elements.documento_corregido;
+  const drop = document.getElementById('corrected-drop');
   const choice = document.getElementById('document-choice');
   const preview = document.getElementById('corrected-preview');
+  const clear = document.getElementById('corrected-clear');
   const status = document.getElementById('decision-status');
   const submit = form.querySelector('[type="submit"]');
+  const decision = () => form.elements.decision.value;
+  const signature = form.dataset.stage === 'firma';
   let href, pending = false, locked = false, validFile = false, reading = false;
-  const show = (message, error = false) => {
+  const show = (message, tone = '') => {
     status.textContent = message;
     status.hidden = !message;
-    status.dataset.error = String(error);
+    status.className = 'status' + (tone ? ' ' + tone : '');
   };
 
   function revoke() {
@@ -344,11 +427,11 @@ const client = String.raw`
     preview.removeAttribute('href');
   }
 
-  function update() {
-    const extend = decision.value === 'prorroga';
-    const revise = decision.value === 'nueva_version';
-    const approve = decision.value === 'aprobar';
-    const signature = form.dataset.stage === 'firma';
+  update = () => {
+    const value = decision();
+    const extend = value === 'prorroga';
+    const revise = value === 'nueva_version';
+    const approve = value === 'aprobar';
     date.disabled = !extend;
     date.required = extend;
     document.getElementById('deadline-field').hidden = !extend;
@@ -356,15 +439,22 @@ const client = String.raw`
     comments.required = revise;
     document.getElementById('comments-field').hidden = !revise;
     signer.required = approve || (signature && revise);
-    upload.required = approve && signature && form.dataset.draftReady !== 'true';
-    choice.textContent = !approve ? '' : validFile
-      ? 'PDF adjunto: ' + upload.files[0].name
-      : upload.required
-        ? 'No hay borrador disponible. Adjunte el PDF corregido para aprobar.'
-        : signature ? (form.dataset.correctedReady === 'true' ? 'Sin un nuevo PDF, se conservará el PDF remitido por proyección.' : 'Sin PDF adjunto, se conservará el borrador vigente.') : 'El expediente pasará a revisión y firma si el registro se confirma.';
+    const file = upload.files[0];
+    drop.classList.toggle('is-filled', Boolean(file));
+    document.getElementById('corrected-name').textContent = file ? file.name : 'Adjuntar PDF corregido';
+    document.getElementById('corrected-sub').textContent = file ? (reading ? 'Comprobando…' : validFile ? 'PDF listo para enviar' : 'Revise el archivo') : 'Opcional · máx. 4 MB · reemplaza el texto del editor';
+    clear.hidden = !file;
+    choice.textContent = approve
+      ? validFile ? 'Se enviará el PDF adjunto: ' + file.name
+        : edited() ? 'Se enviará su versión editada del borrador como PDF.'
+          : signature && form.dataset.draftReady !== 'true' ? 'No hay borrador disponible. Edite el texto o adjunte el PDF corregido para aprobar.'
+            : signature ? (form.dataset.correctedReady === 'true' ? 'Sin cambios, se conservará el PDF remitido por proyección.' : 'Sin cambios, se aprobará el borrador vigente.')
+              : 'El expediente pasará a revisión y firma si el registro se confirma.'
+      : revise ? (edited() ? 'Los cambios del editor no se envían al pedir una nueva versión: descríbalos en los comentarios.' : 'La IA redactará otra versión aplicando sus comentarios.')
+        : extend ? 'Se preparará el aviso de prórroga con el nuevo vencimiento.' : '';
     choice.hidden = !choice.textContent;
     submit.disabled = pending || reading || locked;
-  }
+  };
 
   async function fileValidity(file) {
     if (!file) return '';
@@ -380,47 +470,62 @@ const client = String.raw`
     revoke();
     reading = Boolean(file); validFile = false;
     upload.setCustomValidity('');
+    drop.classList.remove('is-invalid');
     update();
     const error = await fileValidity(file);
     if (file !== upload.files[0]) return;
     reading = false;
     upload.setCustomValidity(error);
+    drop.classList.toggle('is-invalid', Boolean(error));
     if (!error && file) {
       validFile = true;
       href = URL.createObjectURL(new Blob([file], { type: 'application/pdf' }));
       preview.href = href;
       preview.hidden = false;
     }
-    show(error, Boolean(error));
+    show(error, error ? 'error' : '');
     update();
   });
+  clear.addEventListener('click', () => { upload.value = ''; upload.dispatchEvent(new Event('change')); upload.focus(); });
+  for (const type of ['dragenter', 'dragleave', 'drop']) drop.addEventListener(type, () => drop.classList.toggle('is-dragging', type === 'dragenter'));
 
   window.addEventListener('pagehide', revoke);
   window.addEventListener('pageshow', () => {
     if (validFile && !href && upload.files[0]) upload.dispatchEvent(new Event('change'));
   });
-  decision.addEventListener('change', update);
+  form.addEventListener('change', event => { if (event.target.name === 'decision') update(); });
   update();
 
   form.addEventListener('submit', async event => {
     event.preventDefault();
     if (pending || reading || locked || !form.reportValidity()) return;
+    const value = decision();
     if (!author.value.trim()) {
-      show('Indique quién proyectó la respuesta.', true); author.focus(); return;
+      show('Indique quién proyectó la respuesta.', 'error'); author.focus(); return;
     }
     if (comments.required && !comments.value.trim()) {
-      show('Describa los cambios que solicita.', true); comments.focus(); return;
+      show('Describa los cambios que solicita.', 'error'); comments.focus(); return;
     }
     if (signer.required && !signer.value.trim()) {
-      show('Indique quién revisa y firma.', true); signer.focus(); return;
+      show('Indique quién revisa y firma.', 'error'); signer.focus(); return;
+    }
+    const fromEditor = value === 'aprobar' && !upload.files[0] && edited();
+    if (fromEditor && !editor.value.trim()) {
+      show('El borrador editado está vacío. Restablézcalo o adjunte un PDF.', 'error'); editor.focus(); return;
+    }
+    if (value === 'aprobar' && signature && form.dataset.draftReady !== 'true' && !upload.files[0] && !fromEditor) {
+      show('Edite el borrador o adjunte el PDF corregido para aprobar.', 'error'); return;
     }
     pending = true; update();
     show('Registrando decisión. No cierre esta página.');
     try {
       const data = new FormData(form);
-      if (decision.value !== 'aprobar' || !upload.files[0]) data.delete(upload.name);
-      if (decision.value === 'aprobar' && form.dataset.stage === 'firma') {
-        data.set('archivo_aprobado', upload.files[0] || form.dataset.correctedReady === 'true' ? 'pdf_corregido' : 'borrador_vigente');
+      data.delete(upload.name);
+      const pdf = value !== 'aprobar' ? null : upload.files[0]
+        || (fromEditor ? new File([editorPdf()], 'Version_editada_' + form.dataset.reference.replace(/[^A-Za-z0-9-]/g, '') + '_v' + form.dataset.version + '.pdf', { type: 'application/pdf' }) : null);
+      if (pdf) data.set(upload.name, pdf);
+      if (value === 'aprobar' && signature) {
+        data.set('archivo_aprobado', pdf || form.dataset.correctedReady === 'true' ? 'pdf_corregido' : 'borrador_vigente');
       }
       const response = await fetch(form.action, {
         method: 'POST', body: data, credentials: 'same-origin',
@@ -429,26 +534,27 @@ const client = String.raw`
       const result = await response.json().catch(() => null);
       if (response.ok && result?.registered === true) {
         locked = true;
+        if (editor) editor.readOnly = true;
         show(result.delivered === true
           ? 'Decisión registrada. El flujo confirmó la entrega.'
-          : 'Decisión registrada. No se confirmó ningún envío externo.');
+          : 'Decisión registrada. No se confirmó ningún envío externo.', 'ok');
       } else if (response.status === 401 || response.status === 403) {
         locked = true;
-        show('No fue posible validar su sesión o sus permisos. Vuelva a iniciar sesión.', true);
+        show('No fue posible validar su sesión o sus permisos. Vuelva a iniciar sesión.', 'error');
       } else if (response.status === 409) {
         locked = true;
-        show('El expediente cambió o la decisión ya fue procesada. Vuelva a abrirlo antes de continuar.', true);
+        show('El expediente cambió o la decisión ya fue procesada. Vuelva a abrirlo antes de continuar.', 'error');
       } else if (response.status === 413) {
-        show('El archivo excede el límite de 4 MB.', true);
+        show('El archivo excede el límite de 4 MB.', 'error');
       } else if (response.status === 400 || response.status === 422) {
-        show('No se aceptó la decisión. Revise los datos y las condiciones del expediente.', true);
+        show('No se aceptó la decisión. Revise los datos y las condiciones del expediente.', 'error');
       } else {
         locked = true;
-        show('No se pudo confirmar el registro. Consulte el expediente antes de reintentar.', true);
+        show('No se pudo confirmar el registro. Consulte el expediente antes de reintentar.', 'error');
       }
     } catch {
       locked = true;
-      show('No se pudo confirmar el registro. Consulte el expediente antes de reintentar.', true);
+      show('No se pudo confirmar el registro. Consulte el expediente antes de reintentar.', 'error');
     } finally {
       pending = false; update(); status.focus();
     }
@@ -456,92 +562,149 @@ const client = String.raw`
 })();
 `;
 
-function shell({ title, nonce, body, interactive = false }) {
-  return `<!doctype html><html lang="es-CO"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#10253c"><title>${escape(title)} | Preludio Legal</title><style nonce="${escape(nonce)}">${css}</style>${interactive ? `<script nonce="${escape(nonce)}" type="module">${client}</script>` : ''}</head>
-<body><main class="layout"><aside class="brand" aria-label="Identidad del bufete"><div class="seal" role="img" aria-label="Logotipo del bufete"></div><p><strong>Soluciones</strong><span>Jurídicas · Contables · Tributarias</span></p></aside><section class="content" aria-labelledby="title">${body}</section></main></body></html>`;
-}
-
-function documentPanel({ kind, title, description, path, available }) {
-  return `<article class="document"><h3>${title}</h3><p>${description}</p>${available
-    ? `<div class="actions"><a class="button primary" href="${path}/documentos/${kind}?vista=1" target="_blank" rel="noopener noreferrer" aria-label="Vista previa: ${title}">Vista previa</a><a class="button" href="${path}/documentos/${kind}" download aria-label="Descargar: ${title}">Descargar</a></div>`
-    : '<p>No disponible para esta versión.</p>'}</article>`;
-}
-
 function field({ id, label, name, value, type = 'text', required = false, max = 300, wide = false }) {
-  return `<div class="field${wide ? ' wide' : ''}"><label for="${id}">${label}${required ? ' <span class="required" aria-hidden="true">*</span>' : ''}</label><input id="${id}" name="${name}" type="${type}" value="${escape(value)}" maxlength="${max}"${required ? ' required' : ''}></div>`;
+  return `<div class="field${wide ? ' wide' : ''}"><label class="label" for="${id}">${label}${required ? ' <span class="req" aria-hidden="true">*</span>' : ''}</label><input class="input" id="${id}" name="${name}" type="${type}" value="${escape(value)}" maxlength="${max}" autocomplete="off"${required ? ' required' : ''}></div>`;
 }
 
-const logout = '<form class="logout-form" method="post" action="/abogado"><button type="submit" class="back" name="accion" value="salir">Cerrar sesión</button></form>';
-function dossier(registry,path) {
+function fileRow({ label, detail, href }) {
+  return `<li><span class="name">${escape(label)}${detail ? `<small>${escape(detail)}</small>` : ''}</span><span class="actions"><a class="btn btn-secondary btn-sm" href="${href}?vista=1" target="_blank" rel="noopener noreferrer" aria-label="Ver: ${escape(label)}">Ver</a><a class="btn btn-secondary btn-sm" href="${href}" download aria-label="Descargar: ${escape(label)}">Descargar</a></span></li>`;
+}
+
+function dossier(registry) {
   if (!registry || registry.error === 'not_found') return '';
   if (registry.error) return '<p class="notice">No se pudo consultar el registro del expediente.</p>';
-  const names = {solicitante:'Solicitante',documento_identidad:'Documento de identidad',correo:'Correo',direccion_notificacion:'Dirección de notificación',entidad:'Entidad destinataria',observaciones:'Observaciones',clasificacion:'Clasificación',competencia:'Competencia',alertas:'Alertas',fecha_recepcion_legal:'Recepción registrada',anexos:'Anexos reportados',estado_analisis:'Estado del análisis',plazo_dias:'Plazo estimado',documento_redactado:'Documento generado'};
-  const fields=Object.entries(names).filter(([k])=>registry.details?.[k]!=null && registry.details[k]!=='').map(([k,label])=>'<dt>'+label+'</dt><dd>'+escape(typeof registry.details[k]==='object'?JSON.stringify(registry.details[k]):registry.details[k])+'</dd>').join('');
-  const docs=(Array.isArray(registry.files)?registry.files:[]).filter(f=>/^[a-f0-9-]{36}$/i.test(f.id||'')).map(f=>{
-   const url=path+'/documentos/'+f.id, label=f.slot===0?'Petición original':'Anexo '+Number(f.slot);
-   return '<article class="document"><h3>'+label+'</h3><p>'+escape(f.name)+'</p><a class="button" href="'+url+'?vista=1" target="_blank" rel="noopener noreferrer">Ver PDF</a> <a class="button" href="'+url+'">Descargar PDF</a></article>';
-  }).join('');
-  const history=(Array.isArray(registry.history)?registry.history:[]).map(v=>'<li>'+escape(stageName(v.stage))+' · Versión '+escape(v.version)+' · '+escape(v.decision || v.status)+'</li>').join('');
-  return '<section class="registry" aria-label="Ficha del expediente"><h2>Ficha del expediente</h2><dl><dt>Tipo de petición</dt><dd>'+escape(registry.category || 'Por clasificar')+'</dd><dt>Recepción</dt><dd>'+escape(displayDate(registry.receivedAt))+'</dd><dt>Abogado que proyecta</dt><dd>'+escape(registry.assigned?.proyecta || 'Sin nombre registrado')+'</dd><dt>Abogado que firma</dt><dd>'+escape(registry.assigned?.firma || 'Sin nombre registrado')+'</dd>'+fields+'</dl><h3>Petición original y anexos</h3><div class="documents">'+(docs || '<p>Original no disponible para este expediente.</p>')+'</div>'+(history?'<h3>Historial del expediente</h3><ul>'+history+'</ul>':'')+'</section>';
+  const names = { documento_identidad: 'Documento de identidad', correo: 'Correo', direccion_notificacion: 'Dirección de notificación', entidad: 'Entidad destinataria', observaciones: 'Observaciones', clasificacion: 'Clasificación', competencia: 'Competencia', fecha_recepcion_legal: 'Recepción registrada', anexos: 'Anexos reportados', estado_analisis: 'Estado del análisis', plazo_dias: 'Plazo estimado (días hábiles)', documento_redactado: 'Documento generado' };
+  const details = registry.details && typeof registry.details === 'object' ? registry.details : {};
+  const rows = [
+    ['Tipo de petición', registry.category || 'Por clasificar'], ['Recepción', displayDate(registry.receivedAt)],
+    ['Abogado que proyecta', registry.assigned?.proyecta || 'Sin nombre registrado'], ['Abogado que firma', registry.assigned?.firma || 'Sin nombre registrado'],
+    ...Object.entries(names).filter(([key]) => details[key] != null && details[key] !== '')
+      .map(([key, label]) => [label, typeof details[key] === 'object' ? JSON.stringify(details[key]) : details[key]]),
+  ].map(([key, value]) => `<dt>${escape(key)}</dt><dd>${escape(value)}</dd>`).join('');
+  const history = (Array.isArray(registry.history) ? registry.history : []).filter(v => v && typeof v === 'object')
+    .map(v => `<li><strong>${escape(stageName(v.stage))} · versión ${escape(v.version)}</strong><p>${escape(decisionNames[v.decision] || statusName(v.status))}${v.at ? ' · ' + escape(displayDate(v.at)) : ''}</p></li>`).join('');
+  return `<details class="details-box"><summary>Ficha y actuaciones del expediente</summary><dl class="kv">${rows}</dl>${history ? `<h3 class="sub-title">Actuaciones</h3><ol class="timeline">${history}</ol>` : ''}</details>`;
 }
-function renderReview({ caseData: c, registry, nonce, user, statusMessage }) {
+
+function renderReview({ caseData: c, registry, draft = '', analysis, preparar, nonce, supervision = false }) {
   const path = casePath(c?.id);
   if (!path) throw new TypeError('Expected valid case UUID');
   const signature = c.stage === 'firma';
   const canReview = (signature || c.stage === 'proyeccion') && c.status !== 'registrada';
   const versionReady = Number.isSafeInteger(Number(c.version)) && Number(c.version) > 0;
   const version = versionReady ? String(Number(c.version)) : 'No registrada';
-  const message = typeof statusMessage === 'string' ? statusMessage : statusMessage?.message;
-  const status = message ? `<p class="notice${statusMessage?.kind === 'error' ? ' error' : ''}" role="status">${escape(message)}</p>` : '';
-  const header = `<div class="header"><p class="context">Preludio Legal</p><div class="account-nav"><a class="back" href="${queuePath}">Volver a expedientes</a>${logout}</div></div>
-<h1 id="title">Revisión de respuesta</h1><p class="intro">Derecho de petición · ${escape(c.reference || 'Sin radicado registrado')} · Versión ${escape(version)}</p>
-<dl class="meta"><div><dt>Etapa</dt><dd>${escape(stageName(c.stage))}</dd></div><div><dt>Estado</dt><dd>${escape(statusName(c.status))}</dd></div><div><dt>Vencimiento registrado</dt><dd>${escape(displayDate(c.dueAt))}</dd></div></dl>
-${status}
-<p class="notice"><strong>Uso interno.</strong> Verifique los datos, soportes y términos antes de registrar su decisión.</p>`;
-  const documents = `<h2>Documentos para revisar</h2><div class="documents">${documentPanel({
-    kind: 'borrador', title: 'Borrador preliminar', description: 'Consulte la versión asociada al expediente.', path, available: c.hasDraft === true,
-  })}${documentPanel({
-    kind: 'analisis', title: 'Análisis interno de la IA', description: 'Consulte las alertas para la revisión. No es un documento de salida.', path, available: c.hasAnalysis === true,
-  })}${c.hasCorrected ? `<article class="document"><h3>Versión corregida de proyección</h3><p>PDF recibido de la etapa anterior. Se conserva si no adjunta otro al aprobar.</p><a class="button" href="${path}/documentos/corregido?vista=1" target="_blank" rel="noopener noreferrer">Ver PDF</a> <a class="button" href="${path}/documentos/corregido">Descargar PDF</a></article>` : ''}</div>`;
-  const form = canReview && versionReady ? `<form id="review" action="${path}/decision" method="post" enctype="multipart/form-data" data-stage="${c.stage}" data-draft-ready="${c.hasDraft === true || c.hasCorrected === true}" data-corrected-ready="${c.hasCorrected === true}">
-<input type="hidden" name="expediente" value="${escape(c.reference || '')}">
-<input type="hidden" name="version" value="${version}">
-<section class="replace" aria-labelledby="replace-title"><h3 id="replace-title"><label for="corrected">Adjuntar versión corregida</label></h3>
-<p class="hint" id="upload-help">PDF de máximo 4 MB. Solo se adjunta al ${signature ? 'aprobar la respuesta' : 'remitir a revisión y firma'}.</p>
-<div class="file-picker"><input id="corrected" name="documento_corregido" type="file" accept=".pdf,application/pdf" aria-describedby="upload-help"></div>
-<a class="button" id="corrected-preview" target="_blank" rel="noopener noreferrer" hidden>Ver PDF adjunto</a></section>
-<fieldset><legend>Decisión del abogado</legend><div class="fields">
-<div class="field wide"><label for="decision">Decisión <span class="required" aria-hidden="true">*</span></label>
-<select id="decision" name="decision" required><option value="">Seleccione una decisión</option>
-<option value="aprobar">${signature ? 'Aprobar respuesta' : 'Remitir a revisión y firma'}</option>
-<option value="nueva_version">Solicitar una nueva versión</option>
-${signature ? '' : '<option value="prorroga">Registrar prórroga</option>'}</select></div>
-<div class="field wide" id="deadline-field" hidden><label for="deadline">Nuevo vencimiento <span class="required" aria-hidden="true">*</span></label><input id="deadline" name="nuevo_vencimiento" type="date" disabled></div>
-<div class="field wide" id="comments-field" hidden><label for="comments">Comentarios para la nueva versión <span class="required" aria-hidden="true">*</span></label><textarea id="comments" name="comentarios_nueva_version" maxlength="2000" placeholder="Indique qué debe ajustarse" disabled></textarea></div>
-${field({ id:'author', label:'Abogado que proyecta', name:'abogado_proyecta', value:c.author, required:true })}
-${field({ id:'signer', label:'Abogado que revisa y firma', name:'abogado_revisa_firma', value:c.signer })}
-</div></fieldset>
-<fieldset><legend>Datos de notificación</legend><div class="fields">
-${field({ id:'applicant', label:'Solicitante', name:'solicitante', value:c.applicant })}
-${field({ id:'identity', label:'Documento de identidad', name:'documento_identidad', value:c.identity })}
-${field({ id:'email', label:'Correo', name:'correo', value:c.email, type:'email', max:254 })}
-${field({ id:'address', label:'Dirección de notificación', name:'direccion_notificacion', value:c.address })}
-${field({ id:'entity', label:'Entidad destinataria', name:'entidad_destinataria', value:c.entity, wide:true })}
-</div></fieldset>
-<label class="confirmation"><input type="checkbox" name="confirmacion_revision" value="true" required> <span>Revisé el documento, confirmé los datos y la decisión es mía.</span></label>
-<p class="subtitle" id="document-choice" aria-live="polite" hidden></p>
+  const reference = c.reference || 'Sin radicado registrado';
+  const interactive = canReview && versionReady;
+  const found = defectsOf(analysis?.data);
+  // Si el expediente no trae estos datos, se usan los que leyó el análisis (igual que en las bandejas).
+  const applicantName = c.applicant || found?.solicitante || '', entity = c.entity || found?.entidad || '';
+  const prep = interactive && found && ['requerimiento', 'aclaracion', 'remision'].includes(preparar) ? preparar : '';
+  const instruction = prep ? instructionFor(prep, found) : '';
+
+  const header = `<a class="crumb" href="${queuePath}"><span aria-hidden="true">←</span> Expedientes</a>
+<p class="eyebrow">Derecho de petición · ${escape(reference)}</p><h1 class="page-title" id="title">Revisión de respuesta</h1>
+<dl class="meta"><div><dt>Versión</dt><dd>${escape(version)}</dd></div><div><dt>Etapa</dt><dd>${escape(stageName(c.stage))}</dd></div><div><dt>Estado</dt><dd>${escape(statusName(c.status))}</dd></div><div><dt>Vence</dt><dd>${escape(displayDate(c.dueAt))}</dd></div></dl>`;
+
+  const issues = found && (found.faltan.length || found.defectos.length) ? (() => {
+    const plan = planFor(found.faltan.length ? 'incompletas' : 'malformuladas', found);
+    return `<section class="notice" aria-labelledby="issues-title"><strong id="issues-title">Antes de responder de fondo</strong>${misses([...found.faltan, ...found.defectos])}<p>Documento que corresponde: <strong>${escape(plan.doc)}</strong>. ${prep ? 'La instrucción para la IA ya está en los comentarios de la devolución.' : plan.preparar && interactive ? `<a class="link" href="${path}?preparar=${plan.preparar}">Preparar la instrucción para la IA</a>` : ''}</p></section>`;
+  })() : '';
+
+  const files = (Array.isArray(registry?.files) ? registry.files : []).filter(f => uuid.test(f?.id || ''))
+    .map(f => fileRow({ label: Number(f.slot) === 0 ? 'Petición original' : 'Anexo ' + Number(f.slot), detail: [f.name, sizeText(f.size)].filter(Boolean).join(' · '), href: path + '/documentos/' + f.id })).join('');
+  const applicant = [['Solicitante', applicantName], ['Documento de identidad', c.identity], ['Correo', c.email], ['Dirección de notificación', c.address], ['Entidad destinataria', entity]]
+    .map(([key, value]) => `<dt>${key}</dt><dd${value ? '' : ' class="is-empty"'}>${escape(value || 'No aparece en el documento')}</dd>`).join('');
+  const alerts = Array.isArray(analysis?.alertas) && analysis.alertas.length ? `<h3 class="sub-title">Alertas del análisis</h3><ul class="asks">${analysis.alertas.map(a => `<li>${escape(a)}</li>`).join('')}</ul>` : '';
+  const original = `<section class="panel" aria-labelledby="original-title"><div class="panel-head"><h2 class="section-title" id="original-title">Petición original</h2></div>
+${files ? `<ul class="files">${files}</ul>` : '<p class="notice info">El PDF original no está disponible en el registro de este expediente.</p>'}
+${found?.asks.length ? `<h3 class="sub-title">Lo que pide</h3><ol class="asks">${found.asks.map(a => `<li>${escape(a)}</li>`).join('')}</ol>` : ''}
+${found ? `<h3 class="sub-title">Requisitos del art. 16</h3><ul class="checklist">${found.requisitos.map(r => `<li${r.ok ? '' : ' class="is-missing"'}>${escape(r.label)}${r.ok ? '' : ': falta'}</li>`).join('')}</ul>` : ''}
+<h3 class="sub-title">Datos del peticionario</h3><dl class="kv">${applicant}</dl>
+${alerts}
+${c.hasAnalysis === true ? `<h3 class="sub-title">Análisis interno de la IA</h3><ul class="files">${fileRow({ label: 'Análisis y alertas', detail: 'Apoyo para la revisión. No es un documento de salida.', href: path + '/documentos/analisis' })}</ul>` : ''}
+${dossier(registry)}</section>`;
+
+  const draftPanel = `<section class="panel" aria-labelledby="draft-title"><div class="panel-head"><h2 class="section-title" id="draft-title">Borrador generado</h2>${c.hasDraft === true ? `<a class="btn btn-secondary btn-sm" href="${path}/documentos/borrador" download>Descargar Word</a>` : ''}</div>
+${c.hasCorrected ? `<p class="notice info">Proyección remitió una versión corregida en PDF. <a class="link" href="${path}/documentos/corregido?vista=1" target="_blank" rel="noopener noreferrer">Ver PDF corregido</a>. El editor parte del borrador de la IA, no de ese PDF.</p>` : ''}
+${draft ? '' : `<p class="notice">No hay borrador de texto para esta versión.${interactive ? ' Puede escribirlo aquí o adjuntar el PDF corregido.' : ''}</p>`}
+${interactive ? '<div class="editor-bar"><span class="editor-state" id="editor-state" aria-live="polite">Sin cambios</span><div class="editor-tools"><button type="button" class="btn btn-secondary btn-sm" id="editor-preview">Vista previa en PDF</button><button type="button" class="btn btn-secondary btn-sm" id="editor-reset">Restablecer</button></div></div>' : '<div class="editor-bar"><span class="editor-state">Solo lectura</span></div>'}
+<label class="sr-only" for="draft-editor">Texto del borrador</label><textarea class="editor" id="draft-editor" lang="es-CO" spellcheck="true"${interactive ? '' : ' readonly'}>
+${escape(draft)}</textarea></section>`;
+
+  const option = (value, title, detail, extra = '') => `<label class="choice${value === 'nueva_version' ? ' is-return' : ''}"><input type="radio" name="decision" value="${value}" required${value === 'nueva_version' && prep ? ' checked' : ''}${extra}><span><strong>${title}</strong><small>${detail}</small></span></label>`;
+  const form = interactive ? `<form class="panel decision" id="review" action="${path}/decision" method="post" enctype="multipart/form-data" data-stage="${escape(c.stage)}" data-draft-ready="${c.hasDraft === true || c.hasCorrected === true}" data-corrected-ready="${c.hasCorrected === true}" data-reference="${escape(c.reference || '')}" data-version="${version}">
+<input type="hidden" name="expediente" value="${escape(c.reference || '')}"><input type="hidden" name="version" value="${version}">
+<fieldset class="fieldset"><legend class="section-title">Decisión</legend><p class="section-lead">La decisión queda registrada a su nombre. Registrarla no notifica por sí sola al peticionario.</p>
+<div class="choices">${option('aprobar', signature ? 'Aprobar respuesta' : 'Aprobar y remitir a firma', signature ? 'Queda lista para notificar, con su versión editada si la cambió.' : 'Pasa a revisión y firma, con su versión editada si la cambió.')}${option('nueva_version', 'Devolver para nueva versión', 'Rechaza este borrador. La IA redacta otro con sus comentarios.')}${signature ? '' : option('prorroga', 'Registrar prórroga', 'Se prepara el aviso de prórroga (art. 14) con el nuevo vencimiento.')}</div>
+<div class="field" id="deadline-field" hidden><label class="label" for="deadline">Nuevo vencimiento <span class="req" aria-hidden="true">*</span></label><input class="input" id="deadline" name="nuevo_vencimiento" type="date" disabled></div>
+<div class="field" id="comments-field"${prep ? '' : ' hidden'}><div class="field-head"><label class="label" for="comments">Comentarios para la nueva versión <span class="req" aria-hidden="true">*</span></label><span class="hint">La IA los aplica todos</span></div><textarea class="input" id="comments" name="comentarios_nueva_version" maxlength="4000" placeholder="Indique qué debe ajustarse"${prep ? '' : ' disabled'}>${escape(instruction)}</textarea></div>
+<p class="choice-note" id="document-choice" aria-live="polite" hidden></p></fieldset>
+<fieldset class="fieldset"><legend class="section-title">Responsables</legend><div class="fields">
+${field({ id: 'author', label: 'Abogado que proyecta', name: 'abogado_proyecta', value: c.author, required: true })}
+${field({ id: 'signer', label: 'Abogado que revisa y firma', name: 'abogado_revisa_firma', value: c.signer })}</div></fieldset>
+<fieldset class="fieldset"><legend class="section-title">Datos de notificación</legend><p class="section-lead">Se leyeron del documento. Corríjalos si no coinciden.</p><div class="fields">
+${field({ id: 'applicant', label: 'Solicitante', name: 'solicitante', value: applicantName })}
+${field({ id: 'identity', label: 'Documento de identidad', name: 'documento_identidad', value: c.identity })}
+${field({ id: 'email', label: 'Correo', name: 'correo', value: c.email, type: 'email', max: 254 })}
+${field({ id: 'address', label: 'Dirección de notificación', name: 'direccion_notificacion', value: c.address })}
+${field({ id: 'entity', label: 'Entidad destinataria', name: 'entidad_destinataria', value: entity, wide: true })}</div></fieldset>
+<fieldset class="fieldset"><legend class="section-title">Versión corregida en PDF</legend><p class="section-lead" id="upload-help">Opcional. Si adjunta un PDF, se envía en lugar del texto del editor al ${signature ? 'aprobar' : 'remitir a firma'}.</p>
+<div class="field"><div class="drop" id="corrected-drop"><span class="drop-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4M7 9l5-5 5 5M5 20h14"/></svg></span><span class="file-tag" aria-hidden="true">PDF</span><span class="drop-text" aria-live="polite"><span class="drop-title" id="corrected-name">Adjuntar PDF corregido</span><span class="drop-sub" id="corrected-sub">Opcional · máx. 4 MB · reemplaza el texto del editor</span></span><span class="drop-change" aria-hidden="true">Cambiar</span><input id="corrected" name="documento_corregido" class="file-input" type="file" accept=".pdf,application/pdf" aria-describedby="upload-help"></div></div>
+<div class="editor-tools"><a class="btn btn-secondary btn-sm" id="corrected-preview" target="_blank" rel="noopener noreferrer" hidden>Ver PDF adjunto</a><button type="button" class="btn btn-secondary btn-sm" id="corrected-clear" hidden>Quitar PDF</button></div></fieldset>
+<label class="confirm"><input type="checkbox" name="confirmacion_revision" value="true" required><span>Revisé el documento, confirmé los datos y la decisión es mía.</span></label>
 <noscript><p class="notice">Active JavaScript para registrar una decisión.</p></noscript>
-<button class="submit" type="submit" disabled>Registrar decisión</button><p class="status" id="decision-status" role="status" tabindex="-1" hidden></p></form>` : '<p class="notice">No se pueden registrar decisiones en esta etapa o versión.</p>';
-  return shell({ title:'Revisión de respuesta', nonce, body:header+dossier(registry,path)+documents+form, interactive:canReview && versionReady });
+<button class="btn btn-primary" type="submit" disabled>Registrar decisión</button><p class="status" id="decision-status" role="status" tabindex="-1" hidden></p></form>`
+    : `<p class="notice${c.status === 'registrada' ? ' info' : ''}">${c.status === 'registrada' ? 'La decisión de esta versión ya quedó registrada. Si el flujo genera otra versión, aparecerá en Expedientes.' : 'No se pueden registrar decisiones en esta etapa o versión.'}</p>`;
+
+  return portalShell({ title: 'Revisión de respuesta', nonce, active: 'queue', supervision, script: client,
+    body: header + issues + `<div class="review-grid">${original}${draftPanel}</div>` + form });
 }
 
-function renderQueue({ cases, nonce, user, supervision = false }) {
+function renderQueue({ cases, nonce, supervision = false }) {
   const entries = (Array.isArray(cases) ? cases : []).filter(c => c && casePath(c.id));
-  const list = entries.length ? `<ul class="case-list">${entries.map(c => `<li><div><strong>${escape(c.reference || 'Sin radicado registrado')}</strong><small>${escape(stageName(c.stage))} · ${escape(statusName(c.status))}</small><small>Vencimiento: ${escape(displayDate(c.dueAt || c.due_at))}</small></div><a class="button" href="${casePath(c.id)}">Abrir expediente</a></li>`).join('')}</ul>` : '<p class="notice">No hay expedientes disponibles para esta sesión.</p>';
-  return shell({ title:'Expedientes', nonce, body:`<div class="header"><p class="context">Preludio Legal</p>${logout}</div><h1 id="title">Expedientes</h1><p class="intro">Casos disponibles para su revisión.</p>${supervision ? '<p><a class="button" href="/abogado/expedientes/supervision">Buscar y supervisar expedientes</a></p>' : ''}${list}` });
+  const pending = entries.filter(c => c.status === 'pendiente').length;
+  const list = entries.length ? `<p class="tally"><span><strong>${entries.length}</strong> ${entries.length === 1 ? 'versión asignada' : 'versiones asignadas'}</span><span><strong>${pending}</strong> pendientes de decisión</span></p><ul class="case-list">${entries.map(c => `<li class="panel case-row"><div><div class="case-title"><h2 class="case-ref">${escape(c.reference || 'Sin radicado registrado')}</h2>${statusBadge(c.status)}</div><p class="case-meta">${escape(stageName(c.stage))} · Versión ${escape(c.version ?? '—')} · Vence ${escape(displayDate(c.dueAt || c.due_at))}</p></div><a class="btn btn-secondary" href="${casePath(c.id)}">${c.status === 'pendiente' ? 'Revisar' : 'Ver revisión'}</a></li>`).join('')}</ul>`
+    : '<section class="panel empty"><h2>No hay expedientes asignados</h2><p>Cuando n8n publique un borrador para usted, aparecerá aquí para revisarlo.</p></section>';
+  return portalShell({ title: 'Expedientes', nonce, active: 'queue', supervision,
+    body: `<p class="eyebrow">Portal de abogados</p><h1 class="page-title">Expedientes</h1><p class="lead">Casos asignados a usted. Abra uno para comparar la petición con el borrador, editarlo y registrar su decisión.</p>${list}` });
 }
 
-module.exports = { renderReview, renderQueue };
+const trays = {
+  incompletas: {
+    title: 'Peticiones incompletas', label: 'Qué falta',
+    lead: 'Peticiones a las que les falta información o documentos que exige el art. 16 de la Ley 1755 de 2015. Según el art. 17, se requiere al peticionario dentro de los 10 días hábiles siguientes a la radicación para que complete la solicitud en un mes; si no la completa ni pide prórroga, se entiende que desistió.',
+    empty: 'Ninguno de sus expedientes tiene requisitos o documentos faltantes según el análisis.',
+    pick: found => found.faltan,
+  },
+  malformuladas: {
+    title: 'Derechos de petición mal formulados', label: 'Qué falla',
+    lead: 'Peticiones que no se pueden responder de fondo tal como llegaron: no se entiende qué piden, los hechos no coinciden con lo pedido o la entidad no es competente. Según el caso, se devuelven para que el peticionario aclare (art. 19) o se remiten a la entidad competente (art. 21).',
+    empty: 'Ninguno de sus expedientes tiene defectos de formulación según el análisis.',
+    pick: found => found.defectos,
+  },
+};
+function renderTray({ kind, items, nonce, supervision = false }) {
+  const tray = trays[kind];
+  const rows = (Array.isArray(items) ? items : []).map(item => ({ item, found: defectsOf(item?.analysis?.data) }))
+    .filter(({ item, found }) => casePath(item?.id) && found && tray.pick(found).length);
+  const unread = (Array.isArray(items) ? items : []).filter(item => !item?.analysis).length;
+  const pending = rows.filter(({ item }) => item.status === 'pendiente').length;
+  const cards = rows.map(({ item, found }) => {
+    const plan = planFor(kind, found);
+    const open = item.status === 'pendiente';
+    const href = casePath(item.id) + (open && plan.preparar ? '?preparar=' + plan.preparar : '');
+    return `<li><article class="panel issue" aria-labelledby="i-${item.id}"><div class="action-row"><div class="case-title"><h2 class="case-ref" id="i-${item.id}">${escape(item.reference || 'Sin radicado registrado')}</h2>${statusBadge(item.status)}</div><span class="case-meta">Vence ${escape(displayDate(item.due_at || item.dueAt))}</span></div>
+<p class="case-meta">${escape(found.solicitante || 'Solicitante sin identificar')} → ${escape(found.entidad || 'entidad sin identificar')} · ${escape(stageName(item.stage))} · versión ${escape(item.version ?? '—')}</p>
+<div class="issue-grid"><div><p class="issue-label">${tray.label}</p>${misses(tray.pick(found))}</div>
+<div class="issue-action"><p class="issue-label">Documento que corresponde</p><span class="doc-kind">${escape(plan.doc)}</span><p>${open ? escape(plan.explain) : 'La decisión de esta versión ya quedó registrada.'}</p><a class="btn ${open ? 'btn-primary btn-inline' : 'btn-secondary'}" href="${href}">${open ? escape(plan.cta) : 'Ver revisión'}</a></div></div></article></li>`;
+  }).join('');
+  const body = `<p class="eyebrow">Portal de abogados</p><h1 class="page-title">${tray.title}</h1><p class="lead">${tray.lead}</p>
+${rows.length ? `<p class="tally"><span><strong>${rows.length}</strong> ${rows.length === 1 ? 'expediente' : 'expedientes'}</span><span><strong>${pending}</strong> pendientes de decisión</span></p><ul class="case-list">${cards}</ul>` : `<section class="panel empty"><h2>No hay peticiones en esta bandeja</h2><p>${tray.empty}</p><a class="btn btn-secondary btn-inline" href="${queuePath}">Ver todos los expedientes</a></section>`}
+${unread ? `<p class="notice info">${unread === 1 ? 'Un expediente no tiene' : unread + ' expedientes no tienen'} un análisis legible y no se ${unread === 1 ? 'pudo clasificar' : 'pudieron clasificar'}. Revíse${unread === 1 ? 'lo' : 'los'} desde Expedientes.</p>` : ''}`;
+  return portalShell({ title: tray.title, nonce, active: kind, supervision, body });
+}
+
+module.exports = { renderReview, renderQueue, renderTray };
 
 return module.exports; })();
 const { docx, esc } = (()=>{ const module={exports:{}};
@@ -683,18 +846,20 @@ module.exports=async function handler(req,res){
  res.setHeader('Referrer-Policy','no-referrer');
  res.setHeader('X-Robots-Tag','noindex, nofollow, noarchive');
  res.setHeader('X-Content-Type-Options','nosniff');
- res.setHeader('Content-Security-Policy',`default-src 'none'; style-src 'nonce-${nonce}'; script-src 'nonce-${nonce}'; img-src 'self'; connect-src 'self'; frame-src blob:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`);
+ res.setHeader('Content-Security-Policy',`default-src 'none'; style-src 'self'; script-src 'nonce-${nonce}'; img-src 'self'; font-src 'self'; connect-src 'self'; frame-src blob:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`);
  const send=(status,body,type='text/html; charset=utf-8')=>{res.statusCode=status;res.setHeader('Content-Type',type);res.end(req.method==='HEAD'?undefined:body);};
  const json=(status,body)=>send(status,JSON.stringify(body),'application/json; charset=utf-8');
- const page=(status,title,copy)=>send(status,`<!doctype html><html lang="es-CO"><meta charset="utf-8"><title>${esc(title)}</title><h1>${esc(title)}</h1><p>${esc(copy)}</p><p><a href="${PORTAL}">Volver a expedientes</a></p></html>`);
+ const page=(status,title,copy,session=true)=>send(status,portalShell({title,nonce,session,body:`<h1 class="page-title">${esc(title)}</h1><p class="lead">${esc(copy)}</p><p class="page-actions"><a class="btn btn-secondary btn-inline" href="${session?PORTAL:'/abogado'}">${session?'Volver a expedientes':'Ir al acceso de abogados'}</a></p>`}));
+ const supervises=(c,token)=>process.env.PRELUDIO_REGISTRY_ENABLED==='true'&&
+   rpc(c,'preludio_supervision_habilitada',{},token).then(result=>result===true||result?.allowed===true).catch(()=>false);
  const failAuth=()=>{if(req.method==='POST')return json(401,{error:'Tu sesión venció. Vuelve a iniciar sesión.'});res.statusCode=303;res.setHeader('Location','/abogado');res.end();};
  try {
-  const c=config();if(!c)return page(404,'Revisión no disponible','Esta función está habilitada solo en el entorno de prueba autorizado.');
+  const c=config();if(!c)return page(404,'Revisión no disponible','Esta función está habilitada solo en el entorno de prueba autorizado.',false);
   const token=tokenFrom(req.headers);
   if(!token||token.length>3500||!/^[-\w]+\.[-\w]+\.[-\w]+$/.test(token))return failAuth();
   const u=await api(c,'/auth/v1/user',{token});
   if(u?.error==='forbidden')return failAuth();
-  if(!UUID.test(u?.id||''))return page(503,'Acceso no disponible','No fue posible verificar la sesión.');
+  if(!UUID.test(u?.id||''))return page(503,'Acceso no disponible','No fue posible verificar la sesión.',false);
   const params=new URL(req.url,'https://portal.invalid').searchParams;
   const route=params.get('r')||'queue',id=params.get('id'),doc=params.get('doc');
   if(route==='supervision'){
@@ -711,7 +876,8 @@ module.exports=async function handler(req,res){
    if(data?.allowed!==true)return page(503,'Supervisión no disponible','No pudimos consultar Supabase. Intenta de nuevo desde Expedientes.');
    return send(200,renderSupervision({data:supervisionData(data),query:{q,estado,page:Number(p),radicado},nonce}));
   }
-  if((route!=='queue'&&!UUID.test(id||''))||!['queue','case','doc','decision'].includes(route))
+  const trays=['incompletas','malformuladas'];
+  if((route!=='queue'&&!trays.includes(route)&&!UUID.test(id||''))||!['queue','case','doc','decision',...trays].includes(route))
     return page(404,'No disponible','El expediente no está asignado a esta cuenta o no existe.');
   if(route==='decision'){
    if(req.method!=='POST')return json(405,{error:'Método no permitido.'});
@@ -757,17 +923,29 @@ module.exports=async function handler(req,res){
    if(params.get('vista')!=='1')url.searchParams.set('download',String(file.name||'Documento.pdf').replace(/[^\p{L}\p{N} .,()_-]/gu,'_'));
    res.statusCode=303;res.setHeader('Location',url.href);return res.end();
   }
+  if(trays.includes(route)){
+   const [list,canSupervise]=await Promise.all([rpc(c,'preludio_review_read',{},token),supervises(c,token)]);
+   if(!Array.isArray(list))return page(list?.error==='forbidden'?403:503,'Bandeja no disponible','No pudimos leer sus expedientes. Intente de nuevo en unos minutos.');
+   // La lista llega de la más reciente a la más antigua: se clasifica la última versión de cada radicado.
+   const latest=[],seen=new Set();
+   for(const k of list)if(UUID.test(k?.id||'')&&!seen.has(k.reference)){seen.add(k.reference);latest.push(k);}
+   // shortcut: una lectura del análisis por expediente (máx. 100); pasar el filtro a un RPC de Supabase si la bandeja crece.
+   const items=await Promise.all(latest.map(k=>rpc(c,'preludio_review_read',{case_id:k.id,document_kind:'analisis'},token)
+     .then(r=>({...k,analysis:parseAnalysis(r?.body)}),()=>({...k,analysis:null}))));
+   return send(200,renderTray({kind:route,items,nonce,supervision:await canSupervise}));
+  }
   const data=await rpc(c,'preludio_review_read',route==='queue'?{}:{case_id:id,...(route==='doc'?{document_kind:doc}:{})},token);
   if(data?.error)return page(data.error==='unavailable'?503:404,'Expediente no disponible','No pudimos abrirlo para esta cuenta.');
   if(route==='queue'){
-   const canSupervise=process.env.PRELUDIO_REGISTRY_ENABLED==='true'&&
-     await rpc(c,'preludio_supervision_habilitada',{},token).then(result=>result===true||result?.allowed===true).catch(()=>false);
-   return send(200,renderQueue({cases:Array.isArray(data)?data:[],nonce,user:{id:u.id},supervision:canSupervise}));
+   return send(200,renderQueue({cases:Array.isArray(data)?data:[],nonce,supervision:await supervises(c,token)}));
   }
   if(route==='case'){
-   const registry=process.env.PRELUDIO_REGISTRY_ENABLED==='true'
-    ?await rpc(c,'preludio_registry_read_review',{p_review:id},token).catch(()=>({error:'unavailable'})):null;
-   return send(200,renderReview({caseData:data,registry,nonce,user:{id:u.id}}));
+   const read=kind=>rpc(c,'preludio_review_read',{case_id:id,document_kind:kind},token).catch(()=>null);
+   const [registry,draft,analysis,canSupervise]=await Promise.all([
+    process.env.PRELUDIO_REGISTRY_ENABLED==='true'?rpc(c,'preludio_registry_read_review',{p_review:id},token).catch(()=>({error:'unavailable'})):null,
+    data.hasDraft===true?read('borrador'):null, data.hasAnalysis===true?read('analisis'):null, supervises(c,token)]);
+   return send(200,renderReview({caseData:data,registry,draft:typeof draft?.body==='string'?draft.body:'',analysis:parseAnalysis(analysis?.body),
+    preparar:params.get('preparar'),nonce,supervision:canSupervise}));
   }
   if(doc==='corregido'&&typeof data.pdf_b64==='string'){
    if(!data.pdf_b64.startsWith('JVBERi0')||data.pdf_b64.length>5_333_336)return page(404,'Documento no disponible','No hay PDF para esta versión.');
@@ -779,7 +957,8 @@ module.exports=async function handler(req,res){
   if(!['borrador','analisis'].includes(doc)||typeof data?.body!=='string'||!data.body.trim())
     return page(404,'Documento no disponible','No hay documento de este tipo para esta versión.');
   const filename=(doc==='borrador'?'Borrador_':'Analisis_interno_')+String(data.reference).replace(/[^A-Za-z0-9-]/g,'')+'_v'+Number(data.version)+'.docx';
-  if(params.get('vista')==='1')return send(200,`<!doctype html><html lang="es-CO"><meta charset="utf-8"><title>${doc==='borrador'?'Borrador preliminar':'Análisis interno de la IA'}</title><main><h1>${doc==='borrador'?'Borrador preliminar':'Análisis interno de la IA'}</h1><pre>${esc(data.body)}</pre></main></html>`);
+  const docTitle=doc==='borrador'?'Borrador preliminar':'Análisis interno de la IA';
+  if(params.get('vista')==='1')return send(200,portalShell({title:docTitle,nonce,active:'queue',body:`<a class="crumb" href="${PORTAL}/${id}"><span aria-hidden="true">←</span> Volver a la revisión</a><h1 class="page-title">${docTitle}</h1><p class="lead">Radicado ${esc(data.reference)} · versión ${Number(data.version)}</p><article class="panel doc-view"><pre class="doc-text">${esc(data.body)}</pre></article>`}));
   res.setHeader('Content-Disposition','attachment; filename="'+filename+'"');
   return send(200,docx(data.body),'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
  } catch {
@@ -787,5 +966,4 @@ module.exports=async function handler(req,res){
     page(503,'Revisión temporalmente no disponible','Intenta volver a la bandeja.');
  }
 };
-
-
+Object.assign(module.exports,{textPdf,parseAnalysis,defectsOf,planFor,instructionFor});

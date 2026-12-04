@@ -48,8 +48,10 @@ with sync_playwright() as pw:
     page.screenshot(path=str(out / "escritorio.png"), full_page=True)
     page.locator("#submit").click(); status_has(page, "Seleccione el PDF")
     page.locator("#petition").set_input_files(file("prueba.pdf"))
+    page.locator("#tab-assign").click()  # el abogado vive en la segunda pestaña
     page.locator("#lawyer").fill("   ")
     page.locator("#submit").click(); status_has(page, "nombre")
+    assert page.locator("#tab-assign").get_attribute("data-state") == "error"
     page.locator("#lawyer").fill("Abogada ficticia")
     assert page.inner_text("#sum-lawyer") == "Abogada ficticia"
     page.locator("#petition").set_input_files(file("prueba.pdf", b"no es un PDF"))
@@ -68,6 +70,7 @@ with sync_playwright() as pw:
     page.goto(url, wait_until="networkidle")
     page.locator("#petition").set_input_files(file("peticion.pdf"))
     page.locator("#attachments").set_input_files([file("anexo1.pdf"), file("anexo2.pdf")])
+    page.locator("#tab-assign").click()
     page.locator("#lawyer").fill("Abogada ficticia")
     page.locator("#notes").fill("Observación ficticia.")
     page.locator("#submit").click(); status_has(page, "código privado")
