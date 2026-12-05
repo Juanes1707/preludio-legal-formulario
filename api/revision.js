@@ -1,4 +1,13 @@
 'use strict';
+// Las notas permanecen en el expediente interno, nunca en el texto de salida.
+function splitDraft(value) {
+  const text = String(value ?? '').replace(/\r\n?/g, '\n');
+  const header = /^[ \t\u00a0]*(?:#{1,6}[ \t]+)?(?:\*{1,2}|_{1,2})?NOTAS[ \t\u00a0]+PARA[ \t\u00a0]+EL[ \t\u00a0]+ABOGADO\b[^\n]*/im.exec(text);
+  if (!header) return { body: text, notes: '' };
+  const body = text.slice(0,header.index);
+  return { body: body.replace(/(?:^|\n)[ \t]*[-–—]{3,}[ \t\n]*$/,'').trimEnd(), notes: text.slice(header.index).trim() };
+}
+const outwardDraft = value => splitDraft(value).body;
 // Piezas compartidas del portal: el mismo marco del rediseño (styles.css) para bandejas, revisión y supervisión.
 const html = value => String(value ?? '').replace(/[&<>"']/g, char => (
   { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]
@@ -367,6 +376,10 @@ const stateBadge = key => `<span class="badge state-${key}">${STATES[key].label}
 const decisionNames = { aprobar: 'Aprobación', nueva_version: 'Nueva versión solicitada', prorroga: 'Prórroga registrada' };
 const dateFormatter = new Intl.DateTimeFormat('es-CO', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'America/Bogota' });
 const dayFormatter = new Intl.DateTimeFormat('es-CO', { dateStyle: 'medium', timeZone: 'America/Bogota' });
+function draftNotes(value) {
+  const { notes } = splitDraft(value);
+  return notes ? '<details class="panel"><summary>Notas internas para el abogado · no se exportan</summary><pre class="doc-text">'+escape(notes)+'</pre></details>' : '';
+}
 function displayDate(value) {
   if (typeof value !== 'string' || !value) return 'No registrado';
   const dayOnly = /^\d{4}-\d{2}-\d{2}$/.test(value);
@@ -383,6 +396,8 @@ const misses = items => '<ul class="misses">' + items.map(d => `<li><span>${esca
 const client = String.raw`
 (() => {
   ${textPdf}
+  ${splitDraft}
+  const publicText = value => splitDraft(value).body;
   const $ = id => document.getElementById(id);
   const { toast, confirmar } = window.avisos;
   const form = $('review') || $('approve');
@@ -392,7 +407,7 @@ const client = String.raw`
   let locked = false;
   const edited = () => Boolean(editor) && !editor.readOnly && editor.value !== editor.defaultValue;
   const footer = () => form ? 'Radicado ' + form.dataset.reference + ' · versión ' + form.dataset.version : 'Borrador';
-  const editorPdf = () => textPdf(editor.value, footer());
+  const editorPdf = () => textPdf(publicText(editor.value), footer());
   const editedName = () => 'Version_editada_' + (form ? form.dataset.reference.replace(/[^A-Za-z0-9-]/g, '') + '_v' + form.dataset.version : 'borrador') + '.pdf';
   const show = (message, tone = '') => {
     status.textContent = message;
@@ -434,7 +449,7 @@ const client = String.raw`
   if (editor) {
     $('editor-copy')?.addEventListener('click', async () => {
       try {
-        await navigator.clipboard.writeText(editor.value);
+        await navigator.clipboard.writeText(publicText(editor.value));
         toast('Texto copiado. Ya puede pegarlo donde lo necesite.', 'ok');
       } catch {
         toast('No se pudo copiar automáticamente. Seleccione el texto y cópielo con Ctrl+C.', 'error');
@@ -446,7 +461,7 @@ const client = String.raw`
       link.download = editedName();
       link.click();
       setTimeout(() => URL.revokeObjectURL(link.href), 60000);
-      toast('Descarga iniciada: el PDF lleva el texto tal como está en el editor.', 'ok');
+      toast('Descarga iniciada: el PDF excluye las notas internas.', 'ok');
     });
   }
 
@@ -516,7 +531,7 @@ const client = String.raw`
     approve.addEventListener('submit', async event => {
       event.preventDefault();
       if (locked || submit.disabled || !approve.reportValidity()) return;
-      if (edited() && !editor.value.trim()) { show('El texto editado está vacío. Restablézcalo antes de aprobar.', 'error'); editor.focus(); return; }
+      if (edited() && !publicText(editor.value).trim()) { show('El texto editado está vacío. Restablézcalo antes de aprobar.', 'error'); editor.focus(); return; }
       if (signature && approve.dataset.draftReady !== 'true' && !edited()) { show('No hay borrador para aprobar. Escriba el texto en el editor.', 'error'); editor.focus(); return; }
       submit.disabled = true;
       const ok = await confirmar({
@@ -528,7 +543,7 @@ const client = String.raw`
       submit.setAttribute('aria-busy', 'true');
       show('Registrando la decisión. No cierre esta página.');
       const data = new FormData(approve);
-      if (edited()) data.set('documento_corregido', new File([editorPdf()], editedName(), { type: 'application/pdf' }));
+      if (edited()) data.set('texto_editado', publicText(editor.value));
       const outcome = await sendDecision(data);
       submit.removeAttribute('aria-busy');
       finish(outcome, submit);
@@ -663,7 +678,7 @@ const client = String.raw`
       show('Indique quién revisa y firma.', 'error'); signer.focus(); return;
     }
     const fromEditor = value === 'aprobar' && !upload.files[0] && edited();
-    if (fromEditor && !editor.value.trim()) {
+    if (fromEditor && !publicText(editor.value).trim()) {
       show('El borrador editado está vacío. Restablézcalo o adjunte un PDF.', 'error'); editor.focus(); return;
     }
     if (value === 'aprobar' && signature && review.dataset.draftReady !== 'true' && !upload.files[0] && !fromEditor) {
@@ -674,11 +689,11 @@ const client = String.raw`
     show('Registrando decisión. No cierre esta página.');
     const data = new FormData(review);
     data.delete(upload.name);
-    const pdf = value !== 'aprobar' ? null : upload.files[0]
-      || (fromEditor ? new File([editorPdf()], editedName(), { type: 'application/pdf' }) : null);
+    const pdf = value !== 'aprobar' ? null : upload.files[0];
     if (pdf) data.set(upload.name, pdf);
+    if (fromEditor) data.set('texto_editado', publicText(editor.value));
     if (value === 'aprobar' && signature) {
-      data.set('archivo_aprobado', pdf || review.dataset.correctedReady === 'true' ? 'pdf_corregido' : 'borrador_vigente');
+      data.set('archivo_aprobado', pdf || fromEditor || review.dataset.correctedReady === 'true' ? 'pdf_corregido' : 'borrador_vigente');
     }
     const outcome = await sendDecision(data);
     pending = false;
@@ -765,7 +780,7 @@ ${c.hasCorrected ? `<p class="notice info">Proyección remitió una versión cor
 ${draft ? '' : `<p class="notice">No hay borrador de texto para esta versión.${interactive ? ' Puede escribirlo aquí o adjuntar el PDF corregido.' : ''}</p>`}
 ${interactive ? '<div class="editor-bar"><span class="editor-state" id="editor-state" aria-live="polite">Sin cambios</span><div class="editor-tools"><button type="button" class="btn btn-secondary btn-sm" id="editor-preview">Vista previa en PDF</button><button type="button" class="btn btn-secondary btn-sm" id="editor-reset">Restablecer</button></div></div>' : '<div class="editor-bar"><span class="editor-state">Solo lectura</span></div>'}
 <label class="sr-only" for="draft-editor">Texto del borrador</label><textarea class="editor" id="draft-editor" lang="es-CO" spellcheck="true"${interactive ? '' : ' readonly'}>
-${escape(draft)}</textarea></section>`;
+${escape(outwardDraft(draft))}</textarea>${draftNotes(draft)}</section>`;
 
   const option = (value, title, detail, extra = '') => `<label class="choice${value === 'nueva_version' ? ' is-return' : ''}"><input type="radio" name="decision" value="${value}" required${value === 'nueva_version' && prep ? ' checked' : ''}${extra}><span><strong>${title}</strong><small>${detail}</small></span></label>`;
   const form = interactive ? `<form class="panel decision" id="review" action="${path}/decision" method="post" enctype="multipart/form-data" data-stage="${escape(c.stage)}" data-draft-ready="${c.hasDraft === true || c.hasCorrected === true}" data-corrected-ready="${c.hasCorrected === true}" data-reference="${escape(c.reference || '')}" data-version="${version}">
@@ -787,6 +802,7 @@ ${field({ id: 'entity', label: 'Entidad destinataria', name: 'entidad_destinatar
 <fieldset class="fieldset"><legend class="section-title">Versión corregida en PDF</legend><p class="section-lead" id="upload-help">Opcional. Si adjunta un PDF, se envía en lugar del texto del editor al ${signature ? 'aprobar' : 'remitir a firma'}.</p>
 <div class="field"><div class="drop" id="corrected-drop"><span class="drop-icon" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4M7 9l5-5 5 5M5 20h14"/></svg></span><span class="file-tag" aria-hidden="true">PDF</span><span class="drop-text" aria-live="polite"><span class="drop-title" id="corrected-name">Adjuntar PDF corregido</span><span class="drop-sub" id="corrected-sub">Opcional · máx. 4 MB · reemplaza el texto del editor</span></span><span class="drop-change" aria-hidden="true">Cambiar</span><input id="corrected" name="documento_corregido" class="file-input" type="file" accept=".pdf,application/pdf" aria-describedby="upload-help"></div></div>
 <div class="editor-tools"><a class="btn btn-secondary btn-sm" id="corrected-preview" target="_blank" rel="noopener noreferrer" hidden>Ver PDF adjunto</a><button type="button" class="btn btn-secondary btn-sm" id="corrected-clear" hidden>Quitar PDF</button></div></fieldset>
+<label class="confirm"><input type="checkbox" name="pdf_revisado_sin_notas" value="true"><span>Si se usa un PDF adjunto o remitido, revisé que no tenga notas internas.</span></label>
 <label class="confirm"><input type="checkbox" name="confirmacion_revision" value="true" required><span>Revisé el documento, confirmé los datos y la decisión es mía.</span></label>
 <noscript><p class="notice">Active JavaScript para registrar una decisión.</p></noscript>
 <button class="btn btn-primary" type="submit" disabled>Registrar decisión</button><p class="status" id="decision-status" role="status" tabindex="-1" hidden></p></form>`
@@ -899,7 +915,7 @@ ${ready ? '' : `<p class="notice">Este borrador no es el documento que correspon
 ${draft ? '' : '<p class="notice">No hay texto del borrador para esta versión.</p>'}
 <div class="editor-bar"><span class="editor-state" id="editor-state" aria-live="polite">${interactive && ready ? 'Sin cambios' : 'Solo lectura'}</span><div class="editor-tools"><button type="button" class="btn btn-secondary btn-sm" id="editor-copy">Copiar texto</button><button type="button" class="btn btn-secondary btn-sm" id="editor-download">Descargar PDF</button>${interactive && ready ? '<button type="button" class="btn btn-secondary btn-sm" id="editor-reset">Restablecer</button>' : ''}</div></div>
 <label class="sr-only" for="draft-editor">Texto del documento generado</label><textarea class="editor" id="draft-editor" lang="es-CO" spellcheck="true"${interactive && ready ? '' : ' readonly'}>
-${escape(draft)}</textarea></section>`;
+${escape(outwardDraft(draft))}</textarea>${draftNotes(draft)}</section>`;
 
   const hidden = (name, value) => `<input type="hidden" name="${name}" value="${escape(value)}">`;
   const back = `<a class="btn btn-secondary" href="${path}">Volver al expediente</a>`;
@@ -911,6 +927,7 @@ ${escape(draft)}</textarea></section>`;
 <h2 class="section-title">Siguientes pasos</h2><p class="section-lead">Al aprobar, ${signature ? 'el documento queda listo para notificar' : 'el expediente pasa a revisión y firma'} con su versión editada si la cambió. Registrar la decisión no notifica por sí sola al peticionario; para corregir los datos de notificación, use el expediente.</p>
 ${hidden('decision', 'aprobar')}${hidden('expediente', c.reference || '')}${hidden('version', Number(c.version))}${hidden('solicitante', applicantName)}${hidden('documento_identidad', c.identity || '')}${hidden('correo', c.email || '')}${hidden('direccion_notificacion', c.address || '')}${hidden('entidad_destinataria', entity)}${c.author ? hidden('abogado_proyecta', c.author) : ''}
 <div class="fields">${c.author ? '' : field({ id: 'author', label: 'Abogado que proyecta', name: 'abogado_proyecta', value: '', required: true })}${field({ id: 'signer', label: 'Abogado que revisa y firma', name: 'abogado_revisa_firma', value: c.signer, required: true })}</div>
+${c.hasCorrected===true ? `<p><a class="link" href="${path}/documentos/corregido?vista=1" target="_blank" rel="noopener noreferrer">Revisar PDF remitido</a></p><label class="confirm"><input type="checkbox" name="pdf_revisado_sin_notas" value="true"><span>Si se usa un PDF adjunto o remitido, revisé que no tenga notas internas.</span></label>`:''}
 <label class="confirm"><input type="checkbox" name="confirmacion_revision" value="true" required><span>Revisé el documento y la decisión es mía.</span></label>
 <noscript><p class="notice">Active JavaScript para registrar la decisión.</p></noscript>
 <div class="result-actions">${back}<button class="btn btn-primary btn-inline" type="submit">${signature ? 'Aprobar' : 'Aprobar y remitir a firma'}</button></div>
@@ -995,6 +1012,8 @@ async function parseDecision(req){
  if(form.decision==='nueva_version'&&!form.comentarios_nueva_version)throw Error('invalid');
  const files=fd.getAll('documento_corregido');if(files.length>1)throw Error('invalid_pdf');
  let file=files[0],pdf_b64=null;
+ const editorText=one(fd,'texto_editado'), editedBody=outwardDraft(editorText).trim();
+ if(fd.has('texto_editado')&&(form.decision!=='aprobar'||!editedBody||editorText.length>60000||(file&&(typeof file==='string'||file.size))))throw Error('invalid_text');
  if(file&&(typeof file==='string'||file.size)){
   if(form.decision!=='aprobar'||typeof file==='string'||file.size>MAX_PDF||!file.name.toLowerCase().endsWith('.pdf')||
       (file.type&&file.type!=='application/pdf'&&file.type!=='application/octet-stream'))throw Error('invalid_pdf');
@@ -1002,7 +1021,7 @@ async function parseDecision(req){
   if(bytes.subarray(0,5).toString()!=='%PDF-'||!bytes.subarray(-2048).includes(Buffer.from('%%EOF')))throw Error('invalid_pdf');
   pdf_b64=bytes.toString('base64');
  }
- return {expected_version:Number(v),form,pdf_b64};
+ return {expected_version:Number(v),form,pdf_b64,editedBody,checkedPdf:one(fd,'pdf_revisado_sin_notas')==='true'};
 }
 function config(){
  const {SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY,PRELUDIO_REVIEW_DELIVERY_KEY,PRELUDIO_N8N_REVIEW_KEY}=process.env;
@@ -1113,7 +1132,31 @@ module.exports=async function handler(req,res){
    }
    const info=await rpc(c,'preludio_review_read',{case_id:id},token);
    if(!info||info.error)return json(info?.error==='unavailable'?503:404,{error:'No pudimos verificar este expediente.'});
-   const record=await rpc(c,'preludio_review_submit',{case_id:id,...parsed},token);
+   const { expected_version, form, editedBody }=parsed;
+   if(Number(info.version)!==expected_version)return json(409,{error:'Esta versión cambió. Actualiza la página y revisa el documento vigente.'});
+   let pdf_b64=parsed.pdf_b64;
+   if(form.decision==='aprobar'&&(pdf_b64||(info.hasCorrected===true&&!editedBody))&&!parsed.checkedPdf)
+    return json(422,{error:'Abre el PDF adjunto o remitido y confirma que no contiene notas internas antes de aprobar.'});
+   if(form.decision==='aprobar'&&!pdf_b64&&!(info.hasCorrected===true&&!editedBody)){
+    let output=editedBody;
+    if(!output&&info.hasDraft===true){
+     const draft=await rpc(c,'preludio_review_read',{case_id:id,document_kind:'borrador'},token);
+     if(typeof draft?.body!=='string'||Number(draft.version)!==expected_version)
+      return json(503,{error:'No se pudo verificar el texto de esta versión. La decisión no se guardó.'});
+     const { body, notes }=splitDraft(draft.body);
+     if(notes){
+      output=body.trim();
+      if(!output)return json(422,{error:'El documento solo contiene notas internas. Agregue texto para el destinatario antes de aprobar.'});
+     }
+    }
+    if(output){
+     const ref=String(info.reference||'').replace(/[^A-Za-z0-9-]/g,'');
+     const bytes=Buffer.from(textPdf(output,'Radicado '+ref+' · versión '+expected_version));
+     if(bytes.length>MAX_PDF)return json(413,{error:'El documento supera el límite de 4 MB.'});
+     pdf_b64=bytes.toString('base64');
+    }
+   }
+   const record=await rpc(c,'preludio_review_submit',{case_id:id,expected_version,form,pdf_b64},token);
    if(!UUID.test(record?.job_id||'')||record.registered!==true){
     const stale=record?.error==='stale';const unavailable=record?.error==='unavailable';return json(stale?409:unavailable?503:422,{error:stale?
      'Esta versión cambió o ya recibió una decisión. Actualiza la página.':unavailable?'No pudimos registrar la decisión. Consulta el expediente antes de reintentar.':
@@ -1185,10 +1228,12 @@ module.exports=async function handler(req,res){
   const docTitle=doc==='borrador'?'Borrador preliminar':'Análisis interno de la IA';
   if(params.get('vista')==='1')return send(200,portalShell({title:docTitle,nonce,active:'queue',body:`<a class="crumb" href="${PORTAL}/${id}"><span aria-hidden="true">←</span> Volver a la revisión</a><h1 class="page-title">${docTitle}</h1><p class="lead">Radicado ${esc(data.reference)} · versión ${Number(data.version)}</p><article class="panel doc-view"><pre class="doc-text">${esc(data.body)}</pre></article>`}));
   res.setHeader('Content-Disposition','attachment; filename="'+filename+'"');
-  return send(200,docx(data.body),'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+  const exported=doc==='borrador'?outwardDraft(data.body):data.body;
+  if(!exported.trim())return page(404,'Documento no disponible','Esta versión no contiene texto para descargar.');
+  return send(200,docx(exported),'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
  } catch {
   return req.method==='POST'?json(503,{error:'No pudimos verificar el resultado. Consulta el expediente antes de reintentar.'}):
     page(503,'Revisión temporalmente no disponible','Intenta volver a la bandeja.');
  }
 };
-Object.assign(module.exports,{textPdf,parseAnalysis,defectsOf,planFor,instructionFor});
+Object.assign(module.exports,{splitDraft,textPdf,parseAnalysis,defectsOf,planFor,instructionFor});
