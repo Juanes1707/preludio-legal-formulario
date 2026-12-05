@@ -959,13 +959,33 @@ function zip(files) {
  let end=Buffer.alloc(22),central=Buffer.concat(dir),count=Object.keys(files).length;end.writeUInt32LE(0x06054b50);end.writeUInt16LE(count,8);end.writeUInt16LE(count,10);end.writeUInt32LE(central.length,12);end.writeUInt32LE(off,16);
  return Buffer.concat([...chunks,central,end]);
 }
-function docx(text) {
- const xml='<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'+clean(text).split(/\r?\n/).map(s=>'<w:p><w:r><w:t xml:space="preserve">'+esc(s)+'</w:t></w:r></w:p>').join('')+'<w:sectPr/></w:body></w:document>';
- return zip({
-  '[Content_Types].xml':'<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>',
-  '_rels/.rels':'<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>',
+function docx(text, { official = false } = {}) {
+ const NS='http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+ const header='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
+ const run=(str,bold=false)=>'<w:r><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:eastAsia="Arial" w:cs="Arial"/><w:sz w:val="22"/>'+(bold?'<w:b/>':'')+'</w:rPr><w:t xml:space="preserve">'+esc(str)+'</w:t></w:r>';
+ const lists=[];let active=null;
+ const body=clean(text).split(/\r?\n/).map(line=>{
+   const ordinal=official&&/^\s*([1-9]\d{0,2})[.)][ \t]+(.+)$/.exec(line);
+   if(ordinal){
+    const n=Number(ordinal[1]);
+    if(!active||active.last+1!==n){active={id:lists.length+1,start:n,last:n};lists.push(active);}else active.last=n;
+    return '<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="'+active.id+'"/></w:numPr></w:pPr>'+run(ordinal[2])+'</w:p>';
+   }
+   if(line.trim())active=null;
+   const subject=official&&/^(\s*ASUNTO\s*:)(.*)$/i.exec(line);
+   return '<w:p>'+(subject?run(subject[1],true)+run(subject[2]):run(line))+'</w:p>';
+ }).join('');
+ const xml=header+'<w:document xmlns:w="'+NS+'"><w:body>'+body+'<w:sectPr/></w:body></w:document>';
+ const files={
+  '[Content_Types].xml':header+'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>'+(lists.length?'<Override PartName="/word/numbering.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.numbering+xml"/>':'')+'</Types>',
+  '_rels/.rels':header+'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>',
   'word/document.xml':xml
- });
+ };
+ if(lists.length){
+  files['word/_rels/document.xml.rels']=header+'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdList" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/></Relationships>';
+  files['word/numbering.xml']=header+'<w:numbering xmlns:w="'+NS+'"><w:abstractNum w:abstractNumId="0"><w:multiLevelType w:val="singleLevel"/><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/><w:lvlJc w:val="left"/><w:pPr><w:tabs><w:tab w:val="num" w:pos="360"/></w:tabs><w:ind w:left="360" w:hanging="360"/></w:pPr><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial"/></w:rPr></w:lvl></w:abstractNum>'+lists.map(({id,start})=>'<w:num w:numId="'+id+'"><w:abstractNumId w:val="0"/><w:lvlOverride w:ilvl="0"><w:startOverride w:val="'+start+'"/></w:lvlOverride></w:num>').join('')+'</w:numbering>';
+ }
+ return zip(files);
 }
 module.exports={docx,esc};
 
@@ -1230,7 +1250,7 @@ module.exports=async function handler(req,res){
   res.setHeader('Content-Disposition','attachment; filename="'+filename+'"');
   const exported=doc==='borrador'?outwardDraft(data.body):data.body;
   if(!exported.trim())return page(404,'Documento no disponible','Esta versión no contiene texto para descargar.');
-  return send(200,docx(exported),'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+  return send(200,docx(exported,{official:doc==='borrador'}),'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
  } catch {
   return req.method==='POST'?json(503,{error:'No pudimos verificar el resultado. Consulta el expediente antes de reintentar.'}):
     page(503,'Revisión temporalmente no disponible','Intenta volver a la bandeja.');
