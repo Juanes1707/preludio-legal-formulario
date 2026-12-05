@@ -4,3 +4,8 @@ tests/
 *.test.cjs
 **/*.test.cjs
 ACTIVAR-PORTAL-PRODUCCION.md
+
+# Documentación y plantillas internas: nunca publicar como assets.
+assets/**/*.md
+assets/**/*.docx
+graphify-out/
