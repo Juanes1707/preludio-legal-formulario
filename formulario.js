@@ -174,16 +174,16 @@ function fail(message, input) {
   (input && input !== primary && input !== annexes ? input : status).focus();
 }
 
-function busy(on) {
+function busy(on, label = 'Enviando…') {
   submit.disabled = on;
   submit.setAttribute('aria-busy', String(on));
-  submit.textContent = on ? 'Enviando…' : 'Radicar petición';
+  submit.textContent = on ? label : 'Radicar petición';
 }
 
 fields.addEventListener('submit', async event => {
   event.preventDefault();
   if (submit.disabled) return;
-  busy(true);
+  busy(true, 'Validando…');
   try {
     if (!primary.files.length) return fail('Seleccione el PDF de la petición.', primary);
     if (!lawyer.value.trim()) return fail('Escriba el nombre de quien proyecta la respuesta.', lawyer);
@@ -198,6 +198,15 @@ fields.addEventListener('submit', async event => {
     }
     const token = access.value.trim();
     if (!token) return fail('Ingrese el código privado de acceso a la demo.', access);
+    const count = 1 + annexes.files.length;
+    busy(false); // el diálogo es modal: mientras está abierto no se puede volver a enviar
+    const confirmed = await window.avisos.confirmar({
+      titulo: '¿Radicar la petición?',
+      texto: 'Se enviará' + (count === 1 ? ' el PDF de la petición' : 'n ' + count + ' archivos') + ' (' + formatSize(totalSize()) + ') para su análisis, asignado a ' + lawyer.value.trim() + '. Una vez enviada no se puede retirar desde aquí.',
+      aceptar: 'Radicar petición',
+    });
+    if (!confirmed) return show('No se envió la petición. Revísela y radíquela cuando esté lista.');
+    busy(true);
     const payload = new FormData();
     payload.append('pdf_peticion', primary.files[0]);
     for (const file of annexes.files) payload.append('anexos', file);
@@ -210,7 +219,7 @@ fields.addEventListener('submit', async event => {
       redirect: 'error', signal: AbortSignal.timeout(25_000),
     });
     if (response.status === 401 || response.status === 403) return fail('El código de acceso no es válido.', access);
-    if (!response.ok) return fail('No se recibió un acuse. Revise el estado en n8n antes de repetir el envío.');
+    if (!response.ok) return fail('El sistema no confirmó la recepción. Antes de repetir el envío, consulte en el portal de abogados si la petición quedó registrada.');
     const receipt = await response.json();
     if (receipt?.received !== true || receipt?.mode !== 'demo') throw new Error('Acuse inesperado');
     // El comprobante conserva lo enviado hasta el próximo cambio; los campos quedan listos para otra petición.
@@ -219,10 +228,11 @@ fields.addEventListener('submit', async event => {
     renderTabs();
     if (tabs[0]) selectTab(tabs[0]);
     stamp(new Date());
-    show('Recibimos los archivos de prueba. Este acuse no es un radicado ni confirma el análisis.', 'ok');
+    show('Petición cargada correctamente. Preludio Legal la está analizando; en unos minutos el resultado aparecerá en el portal de abogados. Este acuse no es un radicado.', 'ok');
+    window.avisos.toast('Petición cargada correctamente.', 'ok');
     status.focus();
   } catch {
-    fail('No se pudo comprobar la recepción. Revise el estado en n8n antes de repetir el envío.');
+    fail('No se pudo confirmar la recepción por un problema de conexión. Antes de repetir el envío, consulte en el portal de abogados si la petición quedó registrada.');
   } finally {
     busy(false);
   }

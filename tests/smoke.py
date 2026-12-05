@@ -75,7 +75,9 @@ with sync_playwright() as pw:
     page.locator("#notes").fill("Observación ficticia.")
     page.locator("#submit").click(); status_has(page, "código privado")
     page.locator("#demo-access").fill("codigo-ficticio")
-    page.locator("#submit").click(); status_has(page, "Recibimos")
+    page.locator("#submit").click()
+    page.locator("dialog .btn-primary").click()  # confirmación antes de radicar
+    status_has(page, "cargada correctamente")
     assert page.inner_text("#stamp-title") == "Recibido"
     auth, content, body = hits[-1]
     assert auth == "Bearer codigo-ficticio" and content.startswith("multipart/form-data;")

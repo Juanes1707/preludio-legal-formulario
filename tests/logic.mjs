@@ -18,14 +18,15 @@ function el(id) {
     classList:{toggle(){}, add(){}, remove(){}}, setAttribute(){}, removeAttribute(){}, replaceChildren(){}, append(){},
     addEventListener(k,h){this.handlers[k]=h;}, focus(){}, reset(){}};
 }
-function boot({hostname='localhost', search='', reply={status:200, body:{received:true, mode:'demo'}}}={}) {
+function boot({hostname='localhost', search='', reply={status:200, body:{received:true, mode:'demo'}}, accept=true}={}) {
   const nodes = {};
   const get = k => nodes[k] ??= el(k.replace(/^#/, ''));
-  const calls = [];
+  const calls = [], confirms = [], toasts = [];
+  const avisos = {confirmar: async o => (confirms.push(o), accept), toast: (text, tone) => toasts.push([text, tone])};
   const fetch = async (url, init) => { calls.push({url, init}); return {status:reply.status, ok:reply.status < 300, json:async () => reply.body}; };
   vm.runInNewContext(js, {document:{querySelector:get, querySelectorAll:() => [], createElement:() => el('row')},
-    location:{hostname, search}, URLSearchParams, Intl, FormData, AbortSignal, fetch, window:{addEventListener(){}}});
-  const app = {status:get('#status'), primary:get('#petition'), annexes:get('#attachments'), lawyer:get('#lawyer'), access:get('#demo-access'), submit:get('#submit'), calls,
+    location:{hostname, search}, URLSearchParams, Intl, FormData, AbortSignal, fetch, window:{addEventListener(){}, avisos}});
+  const app = {status:get('#status'), primary:get('#petition'), annexes:get('#attachments'), lawyer:get('#lawyer'), access:get('#demo-access'), submit:get('#submit'), calls, confirms, toasts,
     send: () => get('#intake').handlers.submit({preventDefault(){}})};
   app.lawyer.value = 'Abogada ficticia';
   return app;
@@ -73,7 +74,17 @@ assert.equal(url, 'https://demopreludio.app.n8n.cloud/webhook/preludio-legal-ver
 assert.equal(init.headers.Authorization, 'Bearer secreto');
 assert.equal(init.body.getAll('anexos').length, 2);
 assert.equal(init.body.get('abogado'), 'Abogada ficticia');
-assert.match(app.status.textContent, /Recibimos/);
+assert.match(app.status.textContent, /cargada correctamente/);
+assert.match(app.confirms[0].texto, /3 archivos .*Abogada ficticia/);
+assert.deepEqual(app.toasts, [['Petición cargada correctamente.', 'ok']]);
+// Cancelar la confirmación no envía nada.
+app = boot({hostname:prod, accept:false});
+app.primary.files = [file()];
+app.access.value = 'secreto';
+await app.send();
+assert.equal(app.calls.length, 0);
+assert.match(app.status.textContent, /No se envió/);
+assert.equal(app.submit.disabled, false);
 app = boot({hostname:prod, search:'?modo=n8n-test', reply:{status:401}});
 app.primary.files = [file()];
 app.access.value = 'malo';

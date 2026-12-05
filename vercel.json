@@ -55,6 +55,10 @@
       "destination": "/api/revision?r=case&id=:id"
     },
     {
+      "source": "/abogado/expedientes/:id/resultado",
+      "destination": "/api/revision?r=resultado&id=:id"
+    },
+    {
       "source": "/abogado/expedientes/:id/documentos/:doc",
       "destination": "/api/revision?r=doc&id=:id&doc=:doc"
     },
